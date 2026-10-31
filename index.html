@@ -869,6 +869,9 @@ nav.top button{padding-left:2px;padding-right:2px;min-width:0}
       <label class="sl">Folhas na largura <input type="range" id="pzCols" min="1" max="10" step="1" value="3"><span class="v" id="pzColsV">3</span></label>
     </div>
     <p class="muted" id="pzSize" style="margin:6px 2px 0"></p>
+    <label class="row" style="margin:10px 0 4px;gap:8px;align-items:center"><input type="checkbox" id="pzFill" checked> <span>Preencher todas as folhas (sem faixa branca)</span></label>
+    <div class="box"><label class="sl">Zoom da imagem <input type="range" id="pzZoom" min="100" max="400" step="1" value="100"><span class="v" id="pzZoomV">100%</span></label></div>
+    <p class="muted" style="margin:6px 2px 0">Arraste a imagem na prévia para escolher a parte que aparece. A roda do mouse (ou dois dedos) dá zoom.</p>
 
     <h3>Montagem</h3>
     <div class="box">
@@ -3782,7 +3785,7 @@ function setFluxoAccess(on){
 
 /* ---------- Pôster em folhas ---------- */
 const PZ_PAPERS = { A4: [210, 297], A3: [297, 420], Oficio: [216, 330] };
-const pz = { img: null, name: "poster", paper: LS.get("pzPaper", "A4"), ori: LS.get("pzOri", "auto"), cols: 3, margin: 6, over: 8, marks: true, labels: true };
+const pz = { img: null, name: "poster", paper: LS.get("pzPaper", "A4"), ori: LS.get("pzOri", "auto"), cols: 3, margin: 6, over: 8, marks: true, labels: true, fill: LS.get("pzFill", true), zoom: 1, ox: 0, oy: 0 };
 async function pzLoadFile(file){
   const im = await decodeFile(file);
   const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, s = Math.min(1, 7000 / Math.max(w, h));
@@ -3797,7 +3800,18 @@ function pzLayout(ori){
   const m = pz.margin, ov = Math.min(pz.over, 40), aw = pw - 2 * m, ah = ph - 2 * m;
   const W = pz.cols * aw - (pz.cols - 1) * ov, H = W * pz.img.height / pz.img.width;
   const rows = Math.max(1, Math.ceil((H - ov) / (ah - ov) - 1e-6));
-  return { pw, ph, m, ov, aw, ah, W, H, cols: pz.cols, rows, pages: pz.cols * rows, ori };
+  const gw = pz.cols * aw - (pz.cols - 1) * ov, gh = rows * ah - (rows - 1) * ov;
+  const L = { pw, ph, m, ov, aw, ah, W, H, gw, gh, cols: pz.cols, rows, pages: pz.cols * rows, ori };
+  L.rect = pzRect(L); return L;
+}
+// onde a imagem fica sobre as folhas (em mm). Com "preencher", cobre todas as folhas e dá para arrastar e dar zoom.
+function pzRect(L){
+  if (!pz.fill) return { x: 0, y: 0, w: L.W, h: L.H };
+  const ar = pz.img.width / pz.img.height, w = Math.max(L.gw, L.gh * ar) * pz.zoom, h = w / ar;
+  const cx = (L.gw - w) / 2, cy = (L.gh - h) / 2;
+  const x = Math.max(L.gw - w, Math.min(0, cx + pz.ox)), y = Math.max(L.gh - h, Math.min(0, cy + pz.oy));
+  pz.ox = x - cx; pz.oy = y - cy;
+  return { x, y, w, h };
 }
 function pzBest(){
   if (pz.ori !== "auto") return pzLayout(pz.ori);
@@ -3815,7 +3829,7 @@ function renderPoster(){
   const sc = Math.min(900 / gw, 1200 / gh);
   cv.width = Math.round(gw * sc); cv.height = Math.round(gh * sc);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.drawImage(pz.img, 0, 0, L.W * sc, L.H * sc);
+  ctx.drawImage(pz.img, L.rect.x * sc, L.rect.y * sc, L.rect.w * sc, L.rect.h * sc); pzScale = sc;
   ctx.lineWidth = 2; ctx.font = "800 " + Math.max(14, Math.round(Math.min(L.aw, L.ah) * sc / 7)) + "px Archivo, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   for (let r = 0; r < L.rows; r++) for (let c = 0; c < L.cols; c++){
     const x = c * (L.aw - L.ov) * sc, y = r * (L.ah - L.ov) * sc, w = L.aw * sc, h = L.ah * sc;
@@ -3828,7 +3842,7 @@ function renderPoster(){
   const cm = v => (v / 10).toFixed(v < 1000 ? 1 : 0).replace(".", ",");
   $("#pzSum").textContent = L.pages + " folhas " + pz.paper.replace("Oficio", "Ofício") + " " + (L.ori === "deitada" ? "deitadas" : "em pé") + " (" + L.cols + " × " + L.rows + ") • " + cm(L.W) + " × " + cm(L.H) + " cm";
   $("#pzSize").textContent = "Pôster montado: " + cm(L.W) + " × " + cm(L.H) + " cm";
-  const dpi = pz.img.width / (L.W / 25.4);
+  const dpi = pz.img.width / (L.rect.w / 25.4);
   $("#pzQual").textContent = "Qualidade da impressão: " + (dpi >= 150 ? "ótima" : dpi >= 90 ? "boa" : dpi >= 50 ? "razoável, pode ficar um pouco borrado de perto" : "baixa, a imagem é pequena para esse tamanho") + " (" + Math.round(dpi) + " dpi)";
 }
 function renderPosterChips(){
@@ -3841,12 +3855,24 @@ function renderPosterChips(){
     box.appendChild(b);
   });
 }
+let pzScale = 1;
+function syncPzZoom(){ const z = $("#pzZoom"); if (z){ z.value = Math.round(pz.zoom * 100); $("#pzZoomV").textContent = Math.round(pz.zoom * 100) + "%"; } }
+bindRange("pzZoom", v => v + "%", v => { pz.zoom = v / 100; renderPoster(); });
+$("#pzFill").checked = pz.fill;
+$("#pzFill").addEventListener("change", e => { pz.fill = e.target.checked; LS.set("pzFill", pz.fill); renderPoster(); });
+(() => {
+  const cvp = $("#pzPv"); let d = null; cvp.style.touchAction = "none"; cvp.style.cursor = "grab";
+  cvp.addEventListener("pointerdown", e => { if (!pz.img || !pz.fill) return; d = { x: e.clientX, y: e.clientY }; try{ cvp.setPointerCapture(e.pointerId); }catch(_){} cvp.style.cursor = "grabbing"; });
+  cvp.addEventListener("pointermove", e => { if (!d) return; const r = cvp.getBoundingClientRect(), k = cvp.width / r.width / pzScale; pz.ox += (e.clientX - d.x) * k; pz.oy += (e.clientY - d.y) * k; d = { x: e.clientX, y: e.clientY }; renderPoster(); });
+  const up = () => { d = null; cvp.style.cursor = "grab"; }; cvp.addEventListener("pointerup", up); cvp.addEventListener("pointercancel", up);
+  cvp.addEventListener("wheel", e => { if (!pz.img || !pz.fill) return; e.preventDefault(); pz.zoom = Math.max(1, Math.min(4, pz.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); syncPzZoom(); renderPoster(); }, { passive: false });
+})();
 bindRange("pzCols", v => v, v => { pz.cols = v; renderPoster(); });
 bindRange("pzMargin", v => v + " mm", v => { pz.margin = v; renderPoster(); });
 bindRange("pzOver", v => v + " mm", v => { pz.over = v; renderPoster(); });
 $("#pzIn").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try{ toast("Abrindo imagem…"); pz.img = await pzLoadFile(f); pz.name = (f.name || "poster").replace(/\.[^.]+$/, ""); $("#pzPick").hidden = true; renderPoster(); }
+  try{ toast("Abrindo imagem…"); pz.img = await pzLoadFile(f); pz.zoom = 1; pz.ox = pz.oy = 0; syncPzZoom(); pz.name = (f.name || "poster").replace(/\.[^.]+$/, ""); $("#pzPick").hidden = true; renderPoster(); }
   catch(err){ toast("Não deu para abrir essa imagem"); }
 });
 $("#pzPronta").addEventListener("click", async () => {
@@ -3863,7 +3889,7 @@ $("#pzPronta").addEventListener("click", async () => {
     const b = document.createElement("button"); b.innerHTML = '<img alt="" loading="lazy">'; b.querySelector("img").src = byPath.get(x.path) || "";
     b.addEventListener("click", async () => {
       try{ const d = await SB.storage.from(PB).download(x.path); if (d.error) throw d.error;
-        pz.img = await pzLoadFile(d.data); pz.name = "poster-pronta"; g.hidden = true; renderPoster(); }
+        pz.img = await pzLoadFile(d.data); pz.zoom = 1; pz.ox = pz.oy = 0; syncPzZoom(); pz.name = "poster-pronta"; g.hidden = true; renderPoster(); }
       catch(e){ toast("Não deu para abrir essa pronta"); }
     });
     g.appendChild(b);
@@ -3883,13 +3909,13 @@ async function buildPosterPdf(){
   await loadJsPdf();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: L.ori === "deitada" ? "landscape" : "portrait", unit: "mm", format: [Math.min(L.pw, L.ph), Math.max(L.pw, L.ph)] });
-  const pxmm = pz.img.width / L.W, ppm = Math.min(pxmm, 8);
+  const pxmm = pz.img.width / L.rect.w, ppm = Math.min(pxmm, 8);
   const tile = document.createElement("canvas"), tc = tile.getContext("2d");
   tile.width = Math.round(L.aw * ppm); tile.height = Math.round(L.ah * ppm);
   let first = true;
   for (let r = 0; r < L.rows; r++) for (let c = 0; c < L.cols; c++){
     if (!first) doc.addPage(); first = false;
-    const x0 = c * (L.aw - L.ov), y0 = r * (L.ah - L.ov);
+    const x0 = c * (L.aw - L.ov) - L.rect.x, y0 = r * (L.ah - L.ov) - L.rect.y;
     tc.fillStyle = "#ffffff"; tc.fillRect(0, 0, tile.width, tile.height);
     tc.imageSmoothingQuality = "high";
     tc.drawImage(pz.img, x0 * pxmm, y0 * pxmm, L.aw * pxmm, L.ah * pxmm, 0, 0, tile.width, tile.height);
