@@ -1131,15 +1131,25 @@ function loadImage(src){
   return new Promise((res, rej) => { const i = new Image(); if (/^https?:/.test(src)) i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
 let heicLib = null;
+function loadScript(src){
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("script")); document.head.appendChild(s); });
+}
+// heic-to (libheif novo, aceita HEIC dos iPhones recentes); heic2any fica de reserva
 function loadHeicLib(){
-  if (window.heic2any) return Promise.resolve();
-  if (!heicLib) heicLib = new Promise((res, rej) => {
-    const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";
-    s.onload = res; s.onerror = () => { heicLib = null; rej(new Error("heic")); };
-    document.head.appendChild(s);
-  });
+  if (window.HeicTo) return Promise.resolve();
+  if (!heicLib) heicLib = loadScript("heic-to.js").catch(e => { heicLib = null; throw e; });
   return heicLib;
+}
+async function heicToJpeg(file){
+  try{
+    await loadHeicLib();
+    const fn = window.HeicTo.heicTo || window.HeicTo;
+    return await fn({ blob: file, type: "image/jpeg", quality: 0.92 });
+  }catch(e1){
+    if (!window.heic2any) await loadScript("https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js");
+    let out = await window.heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
+    return Array.isArray(out) ? out[0] : out;
+  }
 }
 const isHeic = f => /hei[cf]/i.test(f.type || "") || /\.(heic|heif)$/i.test(f.name || "");
 async function decodeBlob(blob){
@@ -1152,9 +1162,7 @@ async function decodeFile(file){
   try{ return await decodeBlob(file); }
   catch(e){
     if (!isHeic(file)) throw e;
-    await loadHeicLib();
-    let out = await window.heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
-    if (Array.isArray(out)) out = out[0];
+    const out = await heicToJpeg(file);
     return await decodeBlob(out);
   }
 }
