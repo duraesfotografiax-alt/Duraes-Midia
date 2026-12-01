@@ -553,7 +553,6 @@ nav.top button{padding-left:2px;padding-right:2px;min-width:0}
   <button role="tab" data-view="done" aria-selected="false" id="doneTab"><svg class="i"><use href="#i-stack"/></svg>Prontas<span class="badge" id="doneBadge" hidden>0</span></button>
   <button role="tab" data-view="fluxo" aria-selected="false" id="fluxoTab" hidden><svg class="i"><use href="#i-cal"/></svg>Fluxo<span class="badge" id="fluxoBadge" hidden>0</span></button>
   <button role="tab" data-view="poster" aria-selected="false"><svg class="i"><use href="#i-poster"/></svg>Pôster</button>
-  <button role="tab" data-view="carr" aria-selected="false"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="6" width="9" height="12" rx="1.5"/><rect x="13" y="6" width="9" height="12" rx="1.5"/></svg>Carrossel</button>
   <button role="tab" data-view="lib" aria-selected="false"><svg class="i"><use href="#i-lib"/></svg>Biblioteca</button>
   <button role="tab" data-view="painel" aria-selected="false" id="painelTab" hidden><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Painel</button>
 </nav>
@@ -902,10 +901,6 @@ nav.top button{padding-left:2px;padding-right:2px;min-width:0}
     <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Igrejas</h3><div class="chips small" id="pnFiltro"></div></div>
     <div id="pnLista"></div>
   </div>
-</section>
-
-<section class="view" id="v-carr" style="padding:0">
-  <iframe id="carrFrame" title="Carrossel PSD" allow="local-fonts; clipboard-write" style="width:100%;height:calc(100vh - 150px);min-height:560px;border:1px solid var(--line);border-radius:14px;background:#0f1115"></iframe>
 </section>
 
 <section class="view" id="v-lib">
@@ -3454,13 +3449,12 @@ $$("nav.top button").forEach(b => b.addEventListener("click", () => {
   $$("nav.top button").forEach(x => x.setAttribute("aria-selected", x === b));
   $$(".view").forEach(v => v.classList.toggle("on", v.id === "v-" + b.dataset.view));
   const v = b.dataset.view;
-  $("#dlBar").hidden = v === "lib" || v === "done" || v === "fluxo" || v === "poster" || v === "painel" || v === "carr";
+  $("#dlBar").hidden = v === "lib" || v === "done" || v === "fluxo" || v === "poster" || v === "painel";
   if (v === "poster"){ renderPosterChips(); renderPoster(); }
   if (v === "fluxo"){ loadFluxo(); renderNotif(); }
   showLink();
   if (v === "done"){ renderDoneFilter(); loadDone(); }
   if (v === "arte") drawArt();
-  if (v === "carr"){ const f = $("#carrFrame"); if (!f.getAttribute("src")) f.src = "carrossel/"; }
   if (v === "painel") loadPainel();
   window.scrollTo(0, 0);
 }));
