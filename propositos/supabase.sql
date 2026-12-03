@@ -1,49 +1,84 @@
--- App Propósitos da Igreja: cole no Supabase > SQL Editor > Run
+-- App Propósitos da Igreja (versão com grupos e convite)
+-- Cole tudo no Supabase > SQL Editor > Run. Pode rodar mais de uma vez.
 
-create table if not exists prop_state (
-  user_id uuid primary key references auth.users(id) on delete cascade,
+-- limpa a versão de teste anterior
+drop table if exists prop_state, prop_hosts, prop_config cascade;
+drop function if exists prop_is_host();
+
+create table if not exists prop_groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  host_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  code text unique not null default substr(md5(random()::text || clock_timestamp()::text), 1, 8),
+  purposes text[] not null default '{}',
+  playlist text,
+  created_at timestamptz default now()
+);
+create table if not exists prop_members (
+  group_id uuid references prop_groups(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete cascade default auth.uid(),
   name text,
   data jsonb not null default '{}',
-  updated_at timestamptz default now()
+  updated_at timestamptz default now(),
+  primary key (group_id, user_id)
 );
-create table if not exists prop_hosts (
-  user_id uuid primary key references auth.users(id) on delete cascade
-);
-create table if not exists prop_config (
-  key text primary key,
-  value text
-);
+alter table prop_groups  enable row level security;
+alter table prop_members enable row level security;
 
-alter table prop_state  enable row level security;
-alter table prop_hosts  enable row level security;
-alter table prop_config enable row level security;
-
-create or replace function prop_is_host() returns boolean
+create or replace function prop_is_group_host(g uuid) returns boolean
 language sql security definer stable set search_path = public as $$
-  select exists(select 1 from prop_hosts where user_id = auth.uid());
+  select exists(select 1 from prop_groups where id = g and host_id = auth.uid());
+$$;
+create or replace function prop_is_member(g uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists(select 1 from prop_members where group_id = g and user_id = auth.uid());
 $$;
 
--- cada pessoa vê e salva só o próprio progresso; o anfitrião vê todos
-create policy "prop_state ler" on prop_state for select to authenticated
-  using (user_id = auth.uid() or prop_is_host());
-create policy "prop_state inserir" on prop_state for insert to authenticated
-  with check (user_id = auth.uid());
-create policy "prop_state atualizar" on prop_state for update to authenticated
+drop policy if exists "grupos ler" on prop_groups;
+drop policy if exists "grupos editar" on prop_groups;
+drop policy if exists "grupos apagar" on prop_groups;
+create policy "grupos ler" on prop_groups for select to authenticated
+  using (host_id = auth.uid() or prop_is_member(id));
+create policy "grupos editar" on prop_groups for update to authenticated
+  using (host_id = auth.uid()) with check (host_id = auth.uid());
+create policy "grupos apagar" on prop_groups for delete to authenticated
+  using (host_id = auth.uid());
+
+drop policy if exists "membros ler" on prop_members;
+drop policy if exists "membros salvar" on prop_members;
+drop policy if exists "membros sair" on prop_members;
+-- cada um vê o próprio progresso; o anfitrião vê o do grupo dele
+create policy "membros ler" on prop_members for select to authenticated
+  using (user_id = auth.uid() or prop_is_group_host(group_id));
+create policy "membros salvar" on prop_members for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "membros sair" on prop_members for delete to authenticated
+  using (user_id = auth.uid() or prop_is_group_host(group_id));
 
--- cada um só consegue ver se ele mesmo é anfitrião
-create policy "prop_hosts ler" on prop_hosts for select to authenticated
-  using (user_id = auth.uid());
+-- criar grupo (quem cria vira anfitrião)
+create or replace function prop_create_group(p_name text, p_purposes text[], p_member_name text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare gid uuid;
+begin
+  if auth.uid() is null then raise exception 'faça login'; end if;
+  insert into prop_groups (name, host_id, purposes) values (p_name, auth.uid(), coalesce(p_purposes,'{}'))
+    returning id into gid;
+  insert into prop_members (group_id, user_id, name) values (gid, auth.uid(), p_member_name);
+  return gid;
+end $$;
 
--- todos leem a playlist; só anfitrião altera
-create policy "prop_config ler" on prop_config for select to authenticated using (true);
-create policy "prop_config inserir" on prop_config for insert to authenticated with check (prop_is_host());
-create policy "prop_config atualizar" on prop_config for update to authenticated using (prop_is_host()) with check (prop_is_host());
+-- entrar pelo link de convite (vira integrante)
+create or replace function prop_join(p_code text, p_name text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare gid uuid;
+begin
+  if auth.uid() is null then raise exception 'faça login'; end if;
+  select id into gid from prop_groups where code = p_code;
+  if gid is null then raise exception 'convite não encontrado'; end if;
+  insert into prop_members (group_id, user_id, name) values (gid, auth.uid(), p_name)
+    on conflict (group_id, user_id) do nothing;
+  return gid;
+end $$;
 
-insert into prop_config (key, value) values ('playlist', 'PLY83flRJ5rXOw_9r9tdwm-i4YaJitfF5v')
-  on conflict (key) do nothing;
-
--- Torna anfitrião (troque pelo SEU e-mail; a conta precisa já existir):
-insert into prop_hosts (user_id)
-  select id from auth.users where email = 'SEU-EMAIL-AQUI'
-  on conflict do nothing;
+grant execute on function prop_create_group(text, text[], text) to authenticated;
+grant execute on function prop_join(text, text) to authenticated;
