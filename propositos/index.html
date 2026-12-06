@@ -97,6 +97,8 @@ nav button[aria-selected="true"],.btn.primary{color:#fff!important}
 .authbox{max-width:380px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;display:flex;flex-direction:column;gap:6px;align-items:stretch}.authbox h1{margin-top:8px}.authbox label{font-size:13px;color:var(--muted);margin-top:8px;display:block}.authbox input{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;margin-top:4px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000;border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:13px}
 [hidden]{display:none!important}
+.mem{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.av{width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:600;flex:none}.mrow{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
+#yt,.player iframe{width:100%;height:100%;border:0;display:block}
 </style>
 </head>
 <body>
@@ -109,6 +111,7 @@ nav button[aria-selected="true"],.btn.primary{color:#fff!important}
       <label for="aEmail">E-mail</label><input id="aEmail" type="email" autocomplete="email" required>
       <label for="aPass">Senha</label><input id="aPass" type="password" autocomplete="current-password" minlength="6" required>
       <button class="btn primary big" id="aGo" type="submit">Entrar</button>
+      <button type="button" class="btn big" id="aGoogle" style="margin-top:8px">Entrar com Google</button>
       <div id="aMsg" class="warn" role="status"></div>
       <div class="row" style="justify-content:space-between;margin-top:8px"><button type="button" class="btn" id="aSwitch">Criar conta</button><button type="button" class="btn" id="forgot">Esqueci a senha</button></div>
     </form>
@@ -154,11 +157,14 @@ var SB=supabase.createClient('https://pqdrmcjejmvwycownvot.supabase.co','sb_publ
 var ME=null,GROUPS=[],G=null,D=null,ALL=[],UI={tab:'meus',open:null,sel:{}};
 var ALLP=PURPOSES;
 function HOST(){return G&&G.host_id===ME.id}
-function enabled(){return G?ALLP.filter(function(p){return (G.purposes||[]).indexOf(p.id)>=0}):[]}
+function customP(c){var it=[];for(var i=1;i<=(c.count||1);i++)it.push({id:'v'+i,title:'Vídeo '+i});
+  return{id:c.id,kind:'videos',custom:true,title:c.title,tag:'Vídeos',playlist:c.playlist,items:it,desc:'Assista um vídeo por vez. O próximo libera quando você terminar o anterior.'}}
+function allP(){return ALLP.concat(((G&&G.custom)||[]).map(customP))}
+function enabled(){return G?allP().filter(function(p){return p.custom||(G.purposes||[]).indexOf(p.id)>=0}):[]}
 function today(){var d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
 function blank(){return{watched:{},daily:{},nt:{},ev:[],seen:0}}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function pur(id){return ALLP.filter(function(p){return p.id===id})[0]}
+function pur(id){return allP().filter(function(p){return p.id===id})[0]}
 function wl(d,pid){d.watched[pid]=d.watched[pid]||[];return d.watched[pid]}
 function dl(d,pid){var x=d.daily[pid];if(!x||x.day!==today())x=d.daily[pid]={day:today(),c:{}};return x.c}
 function pct(d,p){
@@ -211,7 +217,7 @@ function tick(pid,tid,n){
 // ---------- Telas ----------
 function tabsHtml(){
   if(!G)return '';
-  var t=[['meus','Meus propósitos'],['versiculos','Versículos']];if(HOST())t.push(['painel','Painel do anfitrião']);
+  var t=[['meus','Meus propósitos'],['grupo','Grupo'],['versiculos','Versículos']];if(HOST())t.push(['painel','Painel do anfitrião']);
   return t.map(function(x){var b=x[0]==='painel'&&unread()?'<span class="badge">'+unread()+'</span>':'';
     return '<button role="tab" aria-selected="'+(UI.tab===x[0])+'" data-tab="'+x[0]+'">'+x[1]+b+'</button>'}).join('');
 }
@@ -222,7 +228,7 @@ function curIdx(p){
   return p.items.length-1;
 }
 function videosHtml(p){
-  var l=wl(D,p.id),i=curIdx(p),e=p.items[i],done=l.indexOf(e.id)>=0,pl=G.playlist||'',h='';
+  var l=wl(D,p.id),i=curIdx(p),e=p.items[i],done=l.indexOf(e.id)>=0,pl=p.custom?p.playlist:(G.playlist||''),h='';
   if(p.intelli){
     var nt=D.nt[e.id]||'';
     h+='<div class="stage im"><div class="imtag">PROJETO INTELLIMEN</div><h2>'+esc(e.title)+'</h2><p class="lead">'+esc(e.text)+'</p>'+
@@ -232,7 +238,7 @@ function videosHtml(p){
     '<p><a class="btn" href="'+e.url+'" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:inline-block">Ver desafio completo no site</a></p></div>';
   }else{
     h+='<div class="stage"><div class="sub">Agora · '+esc(e.title)+'</div>';
-    h+=pl?'<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/videoseries?list='+encodeURIComponent(pl)+'&index='+i+'" title="'+esc(e.title)+'" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>'
+    h+=pl?'<div class="player"><div id="yt" data-pl="'+esc(pl)+'" data-i="'+i+'" data-p="'+p.id+'" data-e="'+e.id+'"></div></div><div class="sub" style="margin-top:6px">Quando o vídeo terminar, ele é marcado como assistido sozinho.</div>'
       :'<div class="player empty">O anfitrião ainda não cadastrou a playlist.</div>';
     h+='</div>';
   }
@@ -269,7 +275,13 @@ function painel(){
     '<div class="row" style="margin-top:8px;flex-wrap:wrap"><a class="btn" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('Entra no propósito “'+G.name+'”: '+invite())+'">Enviar no WhatsApp</a></div></div>';
   h+='<div class="card"><h2>Propósitos deste grupo</h2><p class="sub">Marque só o que este grupo vai fazer.</p>'+ALLP.map(function(p){var on=(G.purposes||[]).indexOf(p.id)>=0;
     return '<label class="chk" style="cursor:pointer"><input type="checkbox" data-toggle="'+p.id+'" '+(on?'checked':'')+' style="width:20px;height:20px"> <div><b style="font-weight:500">'+esc(p.title)+'</b><div class="sub">'+esc(p.tag)+'</div></div></label>'}).join('')+
-    '<h3>Playlist do YouTube</h3><div class="plbox"><input id="pl-in" type="text" placeholder="Link da playlist do YouTube" value="'+esc(G.playlist||'')+'"><button class="btn" data-savepl="1">Salvar</button></div></div>';
+    '<h3>Playlist dos 21 dias</h3><div class="plbox"><input id="pl-in" type="text" placeholder="Link da playlist do YouTube" value="'+esc(G.playlist||'')+'"><button class="btn" data-savepl="1">Salvar</button></div></div>';
+  h+='<div class="card"><h2>Propósitos de vídeo</h2><p class="sub">Cole o link de qualquer playlist do YouTube. Os vídeos liberam um de cada vez.</p>'+
+    ((G.custom||[]).map(function(c){return '<div class="chk"><div style="flex:1"><b style="font-weight:500">'+esc(c.title)+'</b><div class="sub">'+c.count+' vídeos</div></div><button class="btn" data-delc="'+c.id+'">Remover</button></div>'}).join(''))+
+    '<h3>Adicionar</h3><label class="sub" for="cT">Nome do propósito</label><div class="plbox"><input id="cT" placeholder="Ex.: Fé inteligente"></div>'+
+    '<label class="sub" for="cL">Link da playlist</label><div class="plbox"><input id="cL" placeholder="https://youtube.com/playlist?list=..."></div>'+
+    '<label class="sub" for="cN">Quantidade de vídeos</label><div class="plbox"><input id="cN" type="number" min="1" placeholder="preenche sozinho"><button class="btn" id="cCount">Contar vídeos</button></div>'+
+    '<button class="btn primary big" id="cAdd">Adicionar propósito</button></div>';
   h+='<div class="card"><div class="row"><h2>Avisos</h2><button class="btn" id="reload" style="margin-left:auto">Atualizar</button></div><div class="feed">'+(f.length?f.slice(0,60).map(function(n){
     return '<div class="n '+(n.at>seen?'new':'')+'"><div><b>'+esc(n.who)+'</b> '+esc(n.t)+'<small>'+fmt(n.at)+'</small></div></div>'}).join(''):'<div class="sub">Nenhum aviso ainda.</div>')+'</div>'+
     (unread()?'<p><button class="btn primary" id="readall">Marcar tudo como lido</button></p>':'')+'</div>';
@@ -282,12 +294,42 @@ function painel(){
   }
   return h;
 }
+function grupo(){
+  var en=enabled(),f=[];
+  ALL.forEach(function(r){((r.data||{}).ev||[]).forEach(function(e){f.push({who:r.user_id===ME.id?'Você':r.name,t:e.t,at:e.at})})});f.sort(function(a,b){return b.at-a.at});
+  var h='<div class="card"><div class="row"><h2>'+esc(G.name)+'</h2><button class="btn" id="reload" style="margin-left:auto">Atualizar</button></div><div class="sub">'+ALL.length+' pessoas no grupo</div>'+
+    ALL.map(function(r){var d=Object.assign(blank(),r.data),isH=r.user_id===G.host_id;
+      return '<div class="mem"><div class="av">'+esc((r.name||'?').trim().charAt(0).toUpperCase())+'</div><div style="flex:1;min-width:0"><b>'+esc(r.name)+(r.user_id===ME.id?' (você)':'')+'</b>'+(isH?' <span class="chip">anfitrião</span>':'')+
+        en.map(function(p){var v=pct(d,p);return '<div class="mrow"><span>'+esc(p.title)+'</span><span>'+v+'%</span></div><div class="bar" style="margin:2px 0 6px"><i style="width:'+v+'%"></i></div>'}).join('')+'</div></div>'}).join('')+'</div>';
+  h+='<div class="card"><h2>Atividade do grupo</h2><div class="feed">'+(f.length?f.slice(0,40).map(function(n){return '<div class="n"><div><b>'+esc(n.who)+'</b> '+esc(n.t)+'<small>'+fmt(n.at)+'</small></div></div>'}).join(''):'<div class="sub">Nada ainda.</div>')+'</div></div>';
+  return h;
+}
 function newGroupHtml(intro){
   return '<div class="card"><h2>'+(intro?'Você ainda não está em nenhum propósito':'Criar novo propósito')+'</h2>'+
     (intro?'<p class="sub">Se você vai participar, peça o link de convite ao anfitrião e abra por ele.</p><h3>Ou crie um e seja o anfitrião</h3>':'')+
     '<label class="sub" for="gName">Nome do grupo</label><div class="plbox"><input id="gName" placeholder="Ex.: Espírito Santo · Grupo da Vanessa"></div>'+
     '<div class="sub" style="margin-top:10px">Propósitos que o grupo vai fazer:</div>'+ALLP.map(function(p){return '<label class="chk" style="cursor:pointer"><input type="checkbox" class="gp" value="'+p.id+'" style="width:20px;height:20px"> '+esc(p.title)+'</label>'}).join('')+
     '<button class="btn primary big" id="gCreate">Criar e virar anfitrião</button></div>';
+}
+var YTP=null;
+function ytReady(cb){if(window.YT&&YT.Player)return cb();(window._ytq=window._ytq||[]).push(cb);
+  if(!document.getElementById('ytapi')){var s=document.createElement('script');s.id='ytapi';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);
+    window.onYouTubeIframeAPIReady=function(){(window._ytq||[]).forEach(function(f){f()});window._ytq=[]}}}
+function mountPlayer(){
+  var el=document.getElementById('yt');if(!el)return;
+  var pl=el.dataset.pl,i=+el.dataset.i,pid=el.dataset.p,eid=el.dataset.e;
+  ytReady(function(){
+    if(!document.getElementById('yt'))return;
+    YTP=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{listType:'playlist',list:pl,index:i,rel:0,playsinline:1},
+      events:{onStateChange:function(ev){if(ev.data===0){var l=wl(D,pid);if(l.indexOf(eid)<0)watch(pid,eid)}}}});
+  });
+}
+function countPlaylist(pl,cb){
+  ytReady(function(){var d=document.createElement('div');d.id='ytc'+Date.now();d.style.cssText='position:absolute;left:-9999px;width:200px;height:120px';document.body.appendChild(d);
+    var done=false,t=setTimeout(function(){if(!done){done=true;cb(0);d.remove()}},12000);
+    var pp=new YT.Player(d.id,{playerVars:{listType:'playlist',list:pl},events:{onReady:function(){
+      var tries=0;(function chk(){var a=pp.getPlaylist&&pp.getPlaylist();if(a&&a.length){done=true;clearTimeout(t);cb(a.length);pp.destroy()}else if(++tries<20)setTimeout(chk,500)})()}}});
+  });
 }
 function render(){
   var sw=document.getElementById('grp');
@@ -298,12 +340,21 @@ function render(){
   var m=document.getElementById('main');
   if(UI.tab==='new'||!G){m.innerHTML=newGroupHtml(!G);bindNew();return}
   if(UI.tab==='painel'&&!HOST())UI.tab='meus';
-  m.innerHTML=UI.tab==='meus'?meus():UI.tab==='versiculos'?versiculos():painel();
+  m.innerHTML=UI.tab==='meus'?meus():UI.tab==='grupo'?grupo():UI.tab==='versiculos'?versiculos():painel();
+  mountPlayer();
   var ra=document.getElementById('readall');if(ra)ra.onclick=function(){D.seen=Date.now();save();render()};
   var rl=document.getElementById('reload');if(rl)rl.onclick=function(){loadAll().then(render)};
+  var cc=document.getElementById('cCount');if(cc)cc.onclick=function(){var pl=plId(document.getElementById('cL').value);if(!pl){toast('Cole o link da playlist.');return}
+    cc.textContent='Contando...';countPlaylist(pl,function(n){cc.textContent='Contar vídeos';if(n)document.getElementById('cN').value=n;else toast('Não consegui contar. Digite a quantidade.')})};
+  var ca=document.getElementById('cAdd');if(ca)ca.onclick=function(){var t=document.getElementById('cT').value.trim(),pl=plId(document.getElementById('cL').value),n=+document.getElementById('cN').value;
+    if(!t||!pl){toast('Preencha o nome e o link.');return}
+    var go=function(n){var cs=(G.custom||[]).concat([{id:'c'+Date.now().toString(36),title:t,playlist:pl,count:n}]);saveCustom(cs)};
+    if(n>0)go(n);else{ca.textContent='Contando vídeos...';countPlaylist(pl,function(k){ca.textContent='Adicionar propósito';if(k)go(k);else toast('Não consegui contar. Digite a quantidade.')})}};
   var ci=document.getElementById('copyInv');if(ci)ci.onclick=function(){var i=document.getElementById('invite');i.select();
     (navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){toast('Link copiado.')},function(){toast('Selecione o link e copie.')})};
 }
+function plId(v){v=String(v||'').trim();var m=v.match(/[?&]list=([\w-]+)/);return m?m[1]:v}
+function saveCustom(cs){SB.from('prop_groups').update({custom:cs}).eq('id',G.id).then(function(r){if(r.error)toast('Não salvou: '+r.error.message);else{G.custom=cs;toast('Salvo.');render()}})}
 function bindNew(){
   document.getElementById('gCreate').onclick=function(){
     var n=document.getElementById('gName').value.trim(),ps=[].slice.call(document.querySelectorAll('.gp:checked')).map(function(x){return x.value});
@@ -314,7 +365,7 @@ function bindNew(){
   };
 }
 function loadAll(){
-  if(!G||!HOST()){ALL=[];return Promise.resolve()}
+  if(!G){ALL=[];return Promise.resolve()}
   return SB.from('prop_members').select('user_id,name,data').eq('group_id',G.id).then(function(r){if(r.error)toast(r.error.message);else ALL=r.data||[]});
 }
 function pick(id){
@@ -325,7 +376,7 @@ function pick(id){
   return loadAll();
 }
 function loadGroups(want){
-  return SB.from('prop_members').select('data,prop_groups(id,name,host_id,code,purposes,playlist)').eq('user_id',ME.id).then(function(r){
+  return SB.from('prop_members').select('data,prop_groups(id,name,host_id,code,purposes,playlist,custom)').eq('user_id',ME.id).then(function(r){
     if(r.error){document.getElementById('main').innerHTML='<div class="card"><h2>Falta configurar o banco</h2><p class="sub">'+esc(r.error.message)+'</p></div>';throw r.error}
     GROUPS=(r.data||[]).filter(function(x){return x.prop_groups}).map(function(x){var g=x.prop_groups;g.mydata=x.data;return g});
     var last=null;try{last=localStorage.getItem('prop_grp')}catch(e){}
@@ -336,6 +387,11 @@ function loadGroups(want){
 // ---------- Login ----------
 var mode='in',CODE=null;
 try{CODE=new URLSearchParams(location.search).get('c');if(CODE)localStorage.setItem('prop_code',CODE);else CODE=localStorage.getItem('prop_code')}catch(e){}
+function errPt(m){m=String(m||'');
+  if(/invalid login/i.test(m))return 'E-mail ou senha incorretos. Se você entra no app da mídia pelo Google, use o botão “Entrar com Google” ou clique em “Esqueci a senha” para criar uma senha.';
+  if(/not confirmed/i.test(m))return 'Seu e-mail ainda não foi confirmado. Abra o link que chegou no seu e-mail.';
+  if(/already registered/i.test(m))return 'Esse e-mail já tem conta. Clique em “Já tenho conta” e entre.';
+  return m}
 function authView(on){document.getElementById('auth').hidden=!on;document.getElementById('app').hidden=on}
 function setMode(m){mode=m;document.getElementById('nameRow').hidden=m!=='up';document.getElementById('aGo').textContent=m==='up'?'Criar conta':'Entrar';
   document.getElementById('aSwitch').textContent=m==='up'?'Já tenho conta':'Criar conta';document.getElementById('aMsg').textContent=''}
@@ -347,12 +403,13 @@ document.getElementById('authForm').onsubmit=function(e){
   if(mode==='reset'){SB.auth.updateUser({password:pw}).then(function(r){if(r.error)msg.textContent=r.error.message;else{mode='in';SB.auth.getSession().then(function(x){start(x.data.session)})}});return}
   if(mode==='up'){if(!nm){msg.textContent='Digite seu nome.';return}
     SB.auth.signUp({email:em,password:pw,options:{data:{name:nm},emailRedirectTo:location.href.split('#')[0]}}).then(function(r){
-      if(r.error)msg.textContent=r.error.message;else if(!r.data.session)msg.textContent='Conta criada. Confirme pelo link que chegou no seu e-mail e depois entre.';else start(r.data.session)})}
-  else SB.auth.signInWithPassword({email:em,password:pw}).then(function(r){if(r.error)msg.textContent='E-mail ou senha incorretos.';else start(r.data.session)});
+      if(r.error)msg.textContent=errPt(r.error.message);else if(!r.data.session)msg.textContent='Conta criada. Confirme pelo link que chegou no seu e-mail e depois entre.';else start(r.data.session)})}
+  else SB.auth.signInWithPassword({email:em,password:pw}).then(function(r){if(r.error)msg.textContent=errPt(r.error.message);else start(r.data.session)});
 };
 document.getElementById('forgot').onclick=function(){var em=document.getElementById('aEmail').value.trim(),msg=document.getElementById('aMsg');
   if(!em){msg.textContent='Digite seu e-mail primeiro.';return}
   SB.auth.resetPasswordForEmail(em,{redirectTo:location.href.split('#')[0]}).then(function(r){msg.textContent=r.error?r.error.message:'Enviamos um link para trocar a senha.'})};
+document.getElementById('aGoogle').onclick=function(){SB.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}}).then(function(r){if(r.error)document.getElementById('aMsg').textContent=r.error.message})};
 document.getElementById('logout').onclick=function(){SB.auth.signOut().then(function(){location.reload()})};
 document.getElementById('grp').onchange=function(e){if(e.target.value==='__new'){UI.tab='new';render()}else pick(e.target.value).then(render)};
 function start(sess){
@@ -372,8 +429,9 @@ document.addEventListener('change',function(e){var t=e.target;if(!t.dataset||!t.
   var ps=(G.purposes||[]).slice(),i=ps.indexOf(t.dataset.toggle);if(t.checked&&i<0)ps.push(t.dataset.toggle);if(!t.checked&&i>=0)ps.splice(i,1);
   SB.from('prop_groups').update({purposes:ps}).eq('id',G.id).then(function(r){if(r.error){toast('Não salvou: '+r.error.message);t.checked=!t.checked}else{G.purposes=ps;toast('Salvo.')}})});
 document.addEventListener('click',function(e){
-  var t=e.target.closest('[data-tab],[data-open],[data-watch],[data-tick],[data-pick],[data-savepl]');if(!t)return;
-  if(t.dataset.tab){UI.tab=t.dataset.tab;if(UI.tab==='painel')loadAll().then(render);else render()}
+  var t=e.target.closest('[data-tab],[data-open],[data-watch],[data-tick],[data-pick],[data-savepl],[data-delc]');if(!t)return;
+  if(t.dataset.tab){UI.tab=t.dataset.tab;if(UI.tab==='painel'||UI.tab==='grupo')loadAll().then(render);else render()}
+  else if(t.dataset.delc){var id=t.dataset.delc;saveCustom((G.custom||[]).filter(function(c){return c.id!==id}))}
   else if(t.dataset.open){UI.open=t.dataset.open;render()}
   else if(t.dataset.pick){var c=t.dataset.pick.split('|');UI.sel[c[0]]=c[1];render()}
   else if(t.dataset.savepl){var v=document.getElementById('pl-in').value,m=v.match(/[?&]list=([\w-]+)/),pl=m?m[1]:v.trim();
