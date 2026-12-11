@@ -608,6 +608,7 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
       </div>
       <div class="row" style="margin-top:12px">
         <label class="btn primary filebtn wide"><svg class="i"><use href="#i-plus"/></svg>Adicionar fotos<input id="fileIn" type="file" accept="image/*" multiple></label>
+        <label class="btn filebtn wide" id="camBtn"><svg class="i"><use href="#i-plus"/></svg>Tirar foto<input id="camIn" type="file" accept="image/*" capture="environment"></label>
         <button class="btn soft wide" id="aiPick" hidden><svg class="i"><use href="#i-spark"/></svg>Escolher com IA</button>
         <button class="btn wide" id="autoFill">Preencher em ordem</button>
         <button class="btn wide" id="clearPhotos" hidden>Limpar fotos</button>
@@ -1182,6 +1183,7 @@ function defaultAdj(){
   return { exposure: 0, brightness: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0,
     temperature: 0, tint: 0, vibrance: 0, saturation: 0, clarity: 0, curve: [[0, 0], [1, 1]] };
 }
+$("#camIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (!f.length) return; const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); const fi = $("#fileIn"); fi.files = dt.files; fi.dispatchEvent(new Event("change")); });
 $("#fileIn").addEventListener("change", async e => {
   const files = [...e.target.files]; e.target.value = "";
   const stt = $("#aiStatus");
