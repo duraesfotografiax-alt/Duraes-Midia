@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#eb5b02">
 <title>Durães | Estúdio da Mídia</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -422,6 +422,14 @@ nav.top button{font-size:10.5px}
 .viewer .btn:not(.primary){background:rgba(255,255,255,.12);color:#fff;border-color:transparent}
 nav.top{width:min(500px,calc(100% - 16px))}
 nav.top button{padding-left:2px;padding-right:2px;min-width:0}
+html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
+nav.top{box-sizing:border-box;overflow:hidden}
+nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2px}
+@media (max-width:430px){nav.top{gap:0;padding:5px}nav.top button{font-size:9.5px}nav.top button svg.i{width:20px;height:20px}}
+@media (max-width:360px){nav.top button{font-size:8.5px}}
+/* iPhone dá zoom sozinho em campo com letra menor que 16px e a tela fica "solta" para os lados */
+@media (pointer:coarse){input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}}
+.seg,.chips{overscroll-behavior-x:contain}
 #v-poster .stage canvas{background:#e9e7e3}
 .chip.folder{color:var(--text)}
 .chip.folder svg{color:var(--accent)}
