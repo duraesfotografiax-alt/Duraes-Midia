@@ -1324,7 +1324,7 @@ function writeSession(){
   sessPend = false;
   {
     const adj = {}; st.photos.forEach(p => { adj[p.id] = p.adj; });
-    LS.set("sessao", { t: Date.now(), fmtId: st.fmt.id, layoutId: st.layoutId, gap: st.gap, sel: st.sel,
+    LS.set("sessao", { t: Date.now(), fmtId: st.fmt.id, fmtH: st.fmt.h, layoutId: st.layoutId, gap: st.gap, sel: st.sel,
       logoId: st.logoId, logoSize: st.logoSize, logoBottom: st.logoBottom, logoTopId: st.logoTopId, logoTopSize: st.logoTopSize, logoTopY: st.logoTopY,
       slots: st.slots.map(s => ({ photoId: s.photoId, zoom: s.zoom, ox: s.ox, oy: s.oy })), tx: st.tx, adj, order: st.photos.map(p => p.id),
       arte: art.img ? { zoom: art.zoom, ox: art.ox, oy: art.oy } : null });
@@ -1366,7 +1366,7 @@ async function restoreSession(){
         st.photos.push({ id: r.id, name: r.name, taken: r.taken || 0, seq: r.order || 0, work: c, thumb: r.thumb, adj: Object.assign(defaultAdj(), (ss.adj || {})[r.id] || {}), proc: null, procKey: "", cloud: !!r.cloud });
       }catch(e){ sessDel(r.id); }
     }
-    st.fmt = FORMATS.find(f => f.id === ss.fmtId) || st.fmt;
+    st.fmt = FORMATS.find(f => f.id === ss.fmtId) || (ss.fmtId === "mold" && ss.fmtH ? { id: "mold", name: "Moldura", w: 1080, h: ss.fmtH } : st.fmt);
     st._wantLayout = ss.layoutId;
     if (allLayouts().find(l => l.id === ss.layoutId)){ st.layoutId = ss.layoutId; st._wantLayout = null; }
     st.gap = ss.gap || 0; $("#gap").value = st.gap; $("#gapV").textContent = st.gap;
@@ -1987,13 +1987,25 @@ function layoutSVG(l, w = 40, h = 50){
   return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '" aria-hidden="true">' +
     cs.map(c => '<rect x="' + c.x + '" y="' + c.y + '" width="' + c.w + '" height="' + c.h + '" rx="1.5" fill="currentColor" opacity=".55"/>').join("") + "</svg>";
 }
+function moldFmt(){
+  const im = st.logoId && logoImgs.get(st.logoId); if (!im || !(im.naturalWidth || im.width)) return null;
+  const h = Math.round(1080 * (im.naturalHeight || im.height) / (im.naturalWidth || im.width));
+  if (h < 700 || h > 2000) return null;
+  return { id: "mold", name: "Moldura", w: 1080, h };
+}
 function renderFormats(){
   const box = $("#fmtChips"); box.innerHTML = "";
-  FORMATS.forEach(f => {
-    const b = document.createElement("button"); b.className = "chip"; b.setAttribute("aria-pressed", f === st.fmt);
+  const mf = moldFmt();
+  if (st.fmt.id === "mold" && mf && mf.h !== st.fmt.h) st.fmt = mf;
+  (mf ? FORMATS.concat(mf) : FORMATS).forEach(f => {
+    const b = document.createElement("button"); b.className = "chip"; b.setAttribute("aria-pressed", f === st.fmt || (f.id === "mold" && st.fmt.id === "mold"));
     const w = 36, h = Math.round(36 * f.h / f.w);
     b.innerHTML = '<svg width="' + w + '" height="' + h + '" aria-hidden="true"><rect width="' + w + '" height="' + h + '" rx="3" fill="currentColor" opacity=".55"/></svg>' + f.name;
-    b.addEventListener("click", () => { st.fmt = f; renderFormats(); draw(); });
+    b.addEventListener("click", () => {
+      st.fmt = f;
+      if (f.id === "mold"){ logoMark(); st.logoSize = 100; st.logoBottom = 0; setLogoSliders(); saveLogoPos(); toast("Moldura encaixada na tela inteira", 2400); }
+      renderFormats(); draw();
+    });
     box.appendChild(b);
   });
 }
@@ -2174,7 +2186,8 @@ function applyLogoPos(){
   if (!st.logoId) return;
   const loc = LS.get("logoPos", {})[st.logoId];
   const l = st.logos.find(x => x.id === st.logoId);
-  const pos = loc || (l && l.size != null ? { size: +l.size, bottom: +(l.bottom != null ? l.bottom : 4.5) } : null);
+  // o ajuste salvo pelo administrador vale para toda a equipe; o local só entra se não houver
+  const pos = (l && l.size != null) ? { size: +l.size, bottom: +(l.bottom != null ? l.bottom : 4.5) } : loc;
   if (pos){ st.logoSize = pos.size; st.logoBottom = pos.bottom; }
   setLogoSliders();
 }
@@ -2193,18 +2206,19 @@ function saveLogoPos(){
   const size = st.logoSize, bottom = st.logoBottom;
   logoPosTimer = setTimeout(async () => {
     const r = await SB.from("logos").update({ size, bottom }).in("id", ids).select("id");
+    if (r.error || !r.data || !r.data.length) toast("Não salvou o ajuste para a equipe" + errHint(r.error), 3400);
     if (!r.error && r.data) r.data.forEach(x => { const l = st.logos.find(y => y.id === x.id); if (l){ l.size = size; l.bottom = bottom; } });
   }, 700);
 }
 function setLogos(list){
   st.logos = list;
-  list.forEach(l => { if (!logoImgs.has(l.id)){ logoImgs.set(l.id, null); const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { logoImgs.set(l.id, im); draw(); drawArt(); if (typeof renderLayers === "function") renderLayers(); }; im.src = logoSrc(l); } });
+  list.forEach(l => { if (!logoImgs.has(l.id)){ logoImgs.set(l.id, null); const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { logoImgs.set(l.id, im); if (l.id === st.logoId) renderFormats(); draw(); drawArt(); if (typeof renderLayers === "function") renderLayers(); }; im.src = logoSrc(l); } });
   if (st.logoId && !list.find(l => l.id === st.logoId)) st.logoId = null;
   if (st.logoTopId && !list.find(l => l.id === st.logoTopId)) st.logoTopId = null;
   if (!st.logoId && !st._logoTouched){
     const def = list.find(l => l.id === LS.get("lastLogo", null)) || list.find(l => l.id === st.cfg.defaultLogoId) || list[0];
     if (def){ st.logoId = def.id; applyLogoPos(); }
-  }
+  } else if (st.logoId){ const cur = list.find(l => l.id === st.logoId); if (cur && cur.size != null) applyLogoPos(); }
   renderLogoChips(); renderLogoLib(); draw();
   if (typeof renderArtLogoChips === "function"){ renderArtLogoChips(); renderLayers(); }
 }
@@ -2247,7 +2261,7 @@ function logoPicker(box, get, set){
 }
 function renderLogoChips(){
   $("#logoEmpty").hidden = st.logos.length > 0;
-  logoPicker($("#logoChips"), () => st.logoId, id => { if (id !== st.logoId) logoMark(); st.logoId = id; st._logoTouched = true; LS.set("lastLogo", id || null); if (id) applyLogoPos(); draw(); saveSession(); });
+  logoPicker($("#logoChips"), () => st.logoId, id => { if (id !== st.logoId) logoMark(); st.logoId = id; st._logoTouched = true; setTimeout(renderFormats); LS.set("lastLogo", id || null); if (id) applyLogoPos(); draw(); saveSession(); });
   logoPicker($("#logoTopChips"), () => st.logoTopId, id => { if (id !== st.logoTopId) logoMark(); st.logoTopId = id; if (id) applyLogoTopPos(); syncTopSliders(); draw(); saveSession(); });
   $("#logoTopBox").hidden = !st.logoTopId;
   if (typeof syncLogoAll === "function" && $("#logoAllLbl")) syncLogoAll();
