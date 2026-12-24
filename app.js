@@ -281,7 +281,7 @@ function writeSession(){
     LS.set("sessao", { t: Date.now(), fmtId: st.fmt.id, fmtH: st.fmt.h, layoutId: st.layoutId, gap: st.gap, sel: st.sel,
       logoId: st.logoId, logoSize: st.logoSize, logoBottom: st.logoBottom, logoTopId: st.logoTopId, logoTopSize: st.logoTopSize, logoTopY: st.logoTopY,
       slots: st.slots.map(s => ({ photoId: s.photoId, zoom: s.zoom, ox: s.ox, oy: s.oy })), tx: st.tx, adj, order: st.photos.map(p => p.id),
-      arte: art.img ? { zoom: art.zoom, ox: art.ox, oy: art.oy, foff: art.els ? art.els.map((e, i) => e.on ? -1 : i).filter(i => i >= 0) : art.foff } : null });
+      arte: art.img ? { flat: !!art.flat, zoom: art.zoom, ox: art.ox, oy: art.oy, foff: art.els ? art.els.map((e, i) => e.on ? -1 : i).filter(i => i >= 0) : art.foff } : null });
   }
 }
 async function sessSaveArt(){
@@ -1676,7 +1676,7 @@ const art = { img: null, bg: null, bgSrc: null, bgToday: false,
   upper: artPref.upper ?? true, txt: artPref.txt ?? TX_DEF.txt, addrTxt: artPref.addrTxt ?? TX_DEF.addrTxt,
   y: artPref.y ?? TX_DEF.y, xOff: artPref.xOff ?? 0, by: artPref.by ?? 0, ax: artPref.ax ?? 0, ay: artPref.ay ?? 0, noHours: false, shade: artPref.shade ?? 45,
   day: new Date().getDay(), extra: null, layer: "arte", mask: null, maskDirty: false, undo: [], brush: 50 };
-function saveArtPref(){ LS.set("artPref", { fmt: art.fmt.id, church: art.church, chOp: art.chOp, chH: art.chH, cf: art.cf, logoId: art.logoId, lg: art.lg, upper: art.upper, txt: art.txt, addrTxt: art.addrTxt, y: art.y, xOff: art.xOff, by: art.by, ax: art.ax, ay: art.ay, shade: art.shade }); }
+function saveArtPref(){ if (artEd()) return; LS.set("artPref", { fmt: art.fmt.id, church: art.church, chOp: art.chOp, chH: art.chH, cf: art.cf, logoId: art.logoId, lg: art.lg, upper: art.upper, txt: art.txt, addrTxt: art.addrTxt, y: art.y, xOff: art.xOff, by: art.by, ax: art.ax, ay: art.ay, shade: art.shade }); }
 st.prog = { dias: Array.from({ length: 7 }, () => ({ h: "", a: "" })), extras: [] };
 function normProg(p){
   const dias = Array.isArray(p) ? p : (p && p.dias) || [];
@@ -1703,7 +1703,7 @@ function syncArtSliders(){
   set("addrSize", Math.round(art.addrTxt), v => v); set("shadeOp", art.shade, v => v + "%"); set("brush", art.brush, v => v);
 }
 function renderArtChips(){
-  chipGroup($("#churchMode"), [["misturar", "Misturada"], ["suave", "Suave"], ["nao", "Sem igreja"]], () => art.church, v => { art.church = v; saveArtPref(); renderLayers(); }, drawArt);
+  chipGroup($("#churchMode"), [["misturar", "Misturada"], ["suave", "Suave"], ["nao", "Sem igreja"]], () => art.church, v => { art.church = v; art.flat = false; saveArtPref(); renderLayers(); }, drawArt);
   chipGroup($("#txtCase"), [[true, "MAIÚSCULAS"], [false, "Como digitado"]], () => art.upper, v => { art.upper = v; saveArtPref(); }, drawArt);
   syncArtSliders(); renderLayers();
 }
@@ -1822,10 +1822,10 @@ $("#progSave").addEventListener("click", async () => {
 function resetMask(){ art.mask = null; art.maskDirty = false; }
 $("#artIn").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try{ art.img = await fileToWork(f); art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.foff = []; art.fmask = null; resetMask(); drawArt(); sessSaveArt(); }
+  try{ const im = await fileToWork(f); if (artEd()) endArtEdit(); art.flat = false; art.img = im; art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.foff = []; art.fmask = null; resetMask(); drawArt(); sessSaveArt(); }
   catch(err){ toast("Não deu para abrir a arte"); }
 });
-async function artFromBlob(b){ try{ art.img = await fileToWork(new File([b], "arte.png", { type: b.type || "image/png" })); art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.foff = []; art.fmask = null; resetMask(); drawArt(); sessSaveArt(); toast("Arte colada", 1800); }catch(err){ toast("Não deu para abrir a arte"); } }
+async function artFromBlob(b){ try{ const im = await fileToWork(new File([b], "arte.png", { type: b.type || "image/png" })); if (artEd()) endArtEdit(); art.flat = false; art.img = im; art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.foff = []; art.fmask = null; resetMask(); drawArt(); sessSaveArt(); toast("Arte colada", 1800); }catch(err){ toast("Não deu para abrir a arte"); } }
 $("#artPaste").addEventListener("click", async () => {
   try{
     const items = await navigator.clipboard.read();
@@ -1846,7 +1846,7 @@ $("#artLogoReset").addEventListener("click", () => { art.lg = { s: art.lg.s, x: 
 $("#chReset").addEventListener("click", () => { art.cf = { z: 1, x: 0, y: 0 }; art.by = 0; saveArtPref(); drawArt(); });
 $("#artNoH").addEventListener("change", e => { art.noHours = e.target.checked; drawArt(); });
 $("#txReset").addEventListener("click", () => { Object.assign(art, TX_DEF); saveArtPref(); syncArtSliders(); drawArt(); });
-["artAddr", "artHours"].forEach(id => $("#" + id).addEventListener("input", e => { e.target.dataset.touched = 1; drawArt(); }));
+["artAddr", "artHours"].forEach(id => $("#" + id).addEventListener("input", e => { e.target.dataset.touched = 1; art.flat = false; drawArt(); }));
 
 /* geometria */
 function artXf(){
@@ -2066,6 +2066,7 @@ function renderArt(ctx, preview){
     ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "700 " + Math.round(44 * k) + "px Archivo, sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha a arte recebida", W / 2, H * .42);
   }
+  if (art.flat) return; // imagem já pronta: igreja e endereço estão nela
   drawChurch(ctx, W, H); drawFront(ctx, preview);
   if (preview && art.layer === "igreja" && art.bg && art.church !== "nao"){
     ctx.save(); ctx.setLineDash([14 * k, 10 * k]); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 3 * k;
@@ -2214,7 +2215,7 @@ function sinceISO(){
   return new Date(Date.now() - done.range * 864e5).toISOString();
 }
 function updateAddBtn(){
-  $("#addLbl").textContent = done.editing ? "Atualizar" : "Pronto";
+  $("#addLbl").textContent = done.editing && done.editKind === (curView() === "arte" ? "art" : "mont") ? "Atualizar" : "Pronto";
   const n = done.items.filter(i => dayKey(i.created_at) === dayKey(Date.now())).length;
   const bd = $("#doneBadge");
   if (bd.textContent !== String(n)){ bd.textContent = n; bd.classList.remove("pop"); void bd.offsetWidth; bd.classList.add("pop"); }
@@ -2295,9 +2296,11 @@ async function editItem(it){
   if (it.pend) return toast("Esta ainda não subiu. Edite quando a internet voltar.", 3200);
   if (it.created_by && st.me && it.created_by !== st.me.id && !st.isAdmin) return toast("Só quem fez ou o administrador pode editar esta", 3400);
   closeViewer();
+  if (artEd()) endArtEdit();
+  if (it.kind === "art") return editArt(it);
   const sn = done.snaps.get(it.id);
   if (sn && sn.slots.some(s => s.photoId) && sn.slots.every(s => !s.photoId || st.photos.find(p => p.id === s.photoId))){
-    done.editing = it.id; restore(sn); updateAddBtn();
+    done.editing = it.id; done.editKind = "mont"; restore(sn);
     $('nav.top [data-view="mont"]').click(); toast("Editando com as fotos originais. Toque em Atualizar quando terminar.", 3800);
     return;
   }
@@ -2314,7 +2317,7 @@ async function editItem(it){
     st.fmt = closestFmt(c.width, c.height); st.layoutId = "b1"; st.gap = 0;
     st.logoId = null; st._logoTouched = true; st.tx = Object.assign(st.tx, { text: "" });
     syncSlots(); st.slots.forEach((s, i) => { s.photoId = i === 0 ? ph.id : null; s.zoom = 1; s.ox = 0; s.oy = 0; }); st.sel = 0;
-    done.editing = it.id;
+    done.editing = it.id; done.editKind = "mont";
     renderFormats(); renderLayoutChips(); renderLogoChips(); syncTxUI(); renderTray(); draw(); syncAdjUI(); updateAddBtn();
     $('nav.top [data-view="mont"]').click();
     toast("Editando a imagem pronta: ajuste luz, cor, corte ou texto e toque em Atualizar.", 4500);
@@ -2384,20 +2387,23 @@ $("#addBtn").addEventListener("click", async () => {
   const btn = $("#addBtn"); btn.disabled = true; $("#addLbl").textContent = "Salvando…";
   try{
     const blob = await makeBlob(kind);
-    const ed = kind === "mont" && done.editing ? done.items.find(i => i.id === done.editing) : null;
+    const base = kind === "art" ? await artBase() : null;
+    const ed = done.editing && done.editKind === kind ? done.items.find(i => i.id === done.editing) : null;
     const path = st.igreja.id + "/" + st.me.id + "/" + uid() + Date.now().toString(36) + ".jpg";
     if (ed){
       const up = await SB.storage.from(PB).upload(path, blob, { contentType: "image/jpeg" }); if (up.error) throw up.error;
+      if (base) await sendBase(path, base);
       const r = await SB.from("prontas").update({ path }).eq("id", ed.id).select();
-      if (r.error || !r.data.length){ SB.storage.from(PB).remove([path]); throw r.error || new Error("Só quem criou ou o administrador pode alterar"); }
-      SB.storage.from(PB).remove([ed.path]);
-      setSnap(ed.id, snapshot()); done.editing = null; toast("Atualizada nas Prontas ✅");
+      if (r.error || !r.data.length){ SB.storage.from(PB).remove([path, basePath(path)]); throw r.error || new Error("Só quem criou ou o administrador pode alterar"); }
+      SB.storage.from(PB).remove([ed.path, basePath(ed.path)]);
+      if (kind === "mont"){ setSnap(ed.id, snapshot()); done.editing = null; } else endArtEdit();
+      showOk(blob, "Atualizada nas Prontas", kind);
     } else {
       const p = { rid: newId(), path, kind, ord: Date.now(), author: (st.me.name || "").split(/\s+/)[0] };
       let guardada = net.off;
-      if (!guardada){ try{ await sendPronta(p, blob); }catch(e){ if (!isNet(e)) throw e; guardada = true; } }
+      if (!guardada){ try{ await sendPronta(p, blob, base); }catch(e){ if (!isNet(e)) throw e; guardada = true; } }
       if (guardada){
-        await sessPut(Object.assign({ id: "__fila__" + p.rid, uid: st.me.id, blob, link: fluxo.link }, p)); fluxo.link = null; showLink();
+        await sessPut(Object.assign({ id: "__fila__" + p.rid, uid: st.me.id, blob, base: base ? await blobBytes(base) : null, link: fluxo.link }, p)); fluxo.link = null; showLink();
         if (!(await filaRows()).some(r => r.rid === p.rid)) throw new Error("sem internet e sem espaço no celular. Use Baixar.");
       }
       if (kind === "mont") setSnap(p.rid, snapshot());
@@ -2419,7 +2425,7 @@ armButton($("#delSel"), "Apagar", async () => {
   for (const it of m){
     if (it.pend){ await sessDel(it.pend); done.items = done.items.filter(x => x !== it); ok++; continue; }
     const r = await SB.from("prontas").delete().eq("id", it.id).select();
-    if (!r.error && r.data && r.data.length){ ok++; SB.storage.from(PB).remove([it.path]); done.snaps.delete(it.id); saveSnaps(); if (done.editing === it.id) done.editing = null; }
+    if (!r.error && r.data && r.data.length){ ok++; SB.storage.from(PB).remove([it.path, basePath(it.path)]); done.snaps.delete(it.id); saveSnaps(); if (done.editing === it.id){ if (artEd()) endArtEdit(); else done.editing = null; } }
     else no++;
   }
   toast(ok + " apagada(s)" + (no ? ". " + no + " não são suas e só o administrador pode apagar." : ""), 3600);
@@ -3001,7 +3007,7 @@ function goView(v){ const b = $('nav.top [data-view="' + v + '"]'); if (b) b.cli
 function viewChanged(v){
   document.body.dataset.v = v; document.body.classList.toggle("ed", v === "mont" || v === "arte");
   $$("nav.top [data-view]").forEach(b => b.setAttribute("aria-current", b.dataset.view === (b.id === "tabArte" ? v : PARENT[v] || v)));
-  plusMenu(false); if (v === "home") renderHome();
+  plusMenu(false); updateAddBtn(); if (v === "home") renderHome();
   LS.set("aba", { v, t: Date.now() });
 }
 function plusMenu(on){ $("#veil").classList.toggle("on", on); $("#plusBtn").setAttribute("aria-expanded", on); }
@@ -3104,7 +3110,7 @@ $("#okSheet").addEventListener("click", e => { if (e.target.id === "okSheet") $(
 
 /* ---------- Arte: a IA acha os textos e a igreja passa para trás deles ---------- */
 art.els = null; art.fmask = null; art.foff = []; art.imgVer = 0; art.pick = false; art.auto = LS.get("frAuto", true); art.det = null; art.detP = null; art.detErr = "";
-function frOn(){ return art.auto && art.img && art.bg && art.church !== "nao" && art.chOp; }
+function frOn(){ return art.auto && !art.flat && art.img && art.bg && art.church !== "nao" && art.chOp; }
 function autoFront(){
   if (!frOn() || curView() !== "arte" || art.detP) return;
   if (art.det && art.det.img === art.img && art.det.ver === art.imgVer) return;
@@ -3169,6 +3175,69 @@ $("#frLimpa").addEventListener("click", () => { art.fmask = null; syncFront(); d
 bindRange("frBrush", v => v, v => { art.brush = v; });
 $$("#aSeg button").forEach(b => b.addEventListener("click", () => { if (art.pick && b.dataset.apane !== "a-igreja") setPick(false); syncFront(); }));
 
+/* ---------- Arte: editar de novo com tudo solto ----------
+   Junto da imagem pronta vai a arte original ("_base.jpg"); depois do fim do JPEG ficam os ajustes. */
+const basePath = p => String(p).replace(/\.jpg$/, "_base.jpg"), MARCA = "\nDURAES-ARTE:";
+function artEd(){ return !!done.editing && done.editKind === "art"; }
+const ART_NUM = { zoom: [1, 4], ox: [-1, 1], oy: [-1, 1], chOp: [0, 100], chH: [15, 80], by: [-40, 100], txt: [20, 160], addrTxt: [14, 110], y: [-10, 92], xOff: [-.45, .45], ax: [-.6, .6], ay: [-90, 90], shade: [0, 100] };
+async function sendBase(path, base){
+  const r = await SB.storage.from(PB).upload(basePath(path), base, { contentType: "image/jpeg" });
+  if (r.error && !temJa(r.error)){ if (isNet(r.error)) throw r.error; console.warn("arte original", r.error); }
+}
+async function artBase(){
+  if (art.flat || !art.img) return null;
+  const j = { v: 1, fmt: art.fmt.id, church: art.church, cf: art.cf, lg: art.lg, logoId: art.logoId, upper: art.upper, noHours: art.noHours, auto: art.auto, day: art.day,
+    hours: $("#artHours").value, addr: $("#artAddr").value, foff: art.els ? art.els.map((e, i) => e.on ? -1 : i).filter(i => i >= 0) : [] };
+  Object.keys(ART_NUM).forEach(k => { j[k] = art[k]; });
+  const mini = (im, lado, tipo, q) => { const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, k = Math.min(1, lado / Math.max(w, h)), c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); return c.toDataURL(tipo, q); };
+  if (art.fmask) j.mask = mini(art.fmask, 900, "image/png"); if (art.bgToday && art.bg) j.bg = mini(art.bg, 1200, "image/jpeg", .82);
+  return new Blob([await canvasBlob(art.img), MARCA + JSON.stringify(j)], { type: "image/jpeg" });
+}
+async function lerBase(blob){
+  const u = new Uint8Array(await blobBytes(blob)), m = new TextEncoder().encode(MARCA);
+  busca: for (let i = u.length - m.length; i >= 0; i--){ for (let k = 0; k < m.length; k++) if (u[i + k] !== m[k]) continue busca; return JSON.parse(new TextDecoder().decode(u.subarray(i + m.length))); }
+  return null;
+}
+function artLigarTudo(){ renderArtFmts(); renderArtChips(); renderArtLogoChips(); syncArtLogo(); $("#artNoH").checked = !!art.noHours; syncFront(); updateAddBtn(); drawArt(); }
+async function editArt(it){
+  toast("Abrindo a arte para editar…");
+  try{
+    let blob = null, j = null;
+    const b = await SB.storage.from(PB).download(basePath(it.path));
+    if (!b.error){ blob = b.data; try{ j = await lerBase(blob); }catch(e){ j = null; } } else if (isNet(b.error)) throw b.error;
+    if (!j) blob = await getBlob(it);
+    const img = await decodeBlob(blob), c = document.createElement("canvas"); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height; c.getContext("2d").drawImage(img, 0, 0);
+    const pega = async d => /^data:image\/(png|jpeg);base64,/.test(d || "") ? loadImage(d).catch(() => null) : null, mk = j && await pega(j.mask), bg = j && await pega(j.bg);
+    goView("arte");
+    done.editing = it.id; done.editKind = "art"; art._bg = { bg: art.bg, bgToday: art.bgToday, bgSrc: art.bgSrc };
+    art.img = c; art.undo = []; art.els = null; art.foff = []; art.fmask = null; art.pick = false; resetMask(); art.zoom = 1; art.ox = 0; art.oy = 0; art.flat = !j;
+    if (j){
+      Object.keys(ART_NUM).forEach(k => { const v = +j[k]; if (isFinite(v)) art[k] = clamp(v, ART_NUM[k][0], ART_NUM[k][1]); });
+      art.fmt = ART_FMTS.find(f => f.id === j.fmt) || art.fmt; art.church = ["misturar", "suave", "nao"].includes(j.church) ? j.church : art.church;
+      const n = (o, k, d, a, b2) => { const v = +(o || {})[k]; return isFinite(v) ? clamp(v, a, b2) : d; };
+      art.cf = { z: n(j.cf, "z", 1, .3, 4), x: n(j.cf, "x", 0, -1, 1), y: n(j.cf, "y", 0, -1, 1) }; art.lg = { s: n(j.lg, "s", 11, 3, 80), x: n(j.lg, "x", .5, 0, 1), y: n(j.lg, "y", 2, -5, 95) };
+      art.logoId = st.logos.find(l => l.id === j.logoId) ? j.logoId : null; art.upper = !!j.upper; art.noHours = !!j.noHours; art.auto = j.auto !== false; art.foff = (Array.isArray(j.foff) ? j.foff : []).filter(Number.isInteger);
+      if (+j.day >= 0 && +j.day < 7) art.day = +j.day; art.extra = null; renderDays();
+      [["#artHours", j.hours], ["#artAddr", j.addr]].forEach(([q, v]) => { $(q).value = String(v || "").slice(0, 300); $(q).dataset.touched = 1; });
+      if (mk){ art.fmask = document.createElement("canvas"); art.fmask.width = c.width; art.fmask.height = c.height; art.fmask.getContext("2d").drawImage(mk, 0, 0, c.width, c.height); }
+      if (bg){ art.bg = bg; art.bgToday = true; }
+    } else { const r = c.width / c.height; art.fmt = ART_FMTS.reduce((a, f) => Math.abs(f.w / f.h - r) < Math.abs(a.w / a.h - r) ? f : a); }
+    $("#aSeg button").click(); artLigarTudo(); sessSaveArt();
+    toast(j ? "Arte aberta. Mude o que quiser e toque em Atualizar." : "Esta foi feita na versão antiga: a igreja e o endereço já estão colados nela. Para mudar, escolha a arte original de novo.", j ? 3200 : 6000);
+  }catch(e){ toast("Não deu para abrir esta arte" + errHint(e), 3800); }
+}
+/* terminou de editar: volta o padrão de sempre para a próxima arte */
+function endArtEdit(){
+  done.editing = null; done.editKind = null;
+  const p = LS.get("artPref", {});
+  Object.assign(art, { fmt: ART_FMTS.find(f => f.id === p.fmt) || ART_FMTS[0], church: p.church || "misturar", chOp: p.chOp ?? 35, chH: p.chH ?? 42, cf: Object.assign({ z: 1, x: 0, y: 0 }, p.cf || {}), logoId: p.logoId || null, lg: Object.assign({ s: 11, x: .5, y: 2 }, p.lg || {}),
+    upper: p.upper ?? true, txt: p.txt ?? TX_DEF.txt, addrTxt: p.addrTxt ?? TX_DEF.addrTxt, y: p.y ?? TX_DEF.y, xOff: p.xOff ?? 0, by: p.by ?? 0, ax: p.ax ?? 0, ay: p.ay ?? 0, shade: p.shade ?? 45, noHours: false, auto: LS.get("frAuto", true),
+    img: null, els: null, fmask: null, foff: [], flat: false, pick: false, undo: [], zoom: 1, ox: 0, oy: 0 });
+  if (art._bg){ Object.assign(art, art._bg); art._bg = null; } resetMask();
+  ["#artHours", "#artAddr"].forEach(q => delete $(q).dataset.touched);
+  applyDay(new Date().getDay(), true); artLigarTudo(); sessSaveArt(); applyCfg();
+}
+
 /* ---------- Internet: guarda o que já foi carregado e segura o que não subiu ---------- */
 const net = { off: false };
 const DADOS = "duraes-dados-1";
@@ -3207,9 +3276,10 @@ async function checkNet(){ try{ const r = await fetch("version.json?" + Date.now
 window.addEventListener("online", () => { if (net.off) checkNet(); }); window.addEventListener("offline", () => setOff(true));
 const newId = () => { if (crypto.randomUUID) return crypto.randomUUID(); const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; const h = [...b].map(x => x.toString(16).padStart(2, "0")).join(""); return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20); };
 const temJa = e => /exist|duplicate/i.test(String((e && e.message) || "")) || (e && e.code === "23505");
-async function sendPronta(p, blob){
+async function sendPronta(p, blob, base){
   const up = await SB.storage.from(PB).upload(p.path, blob, { contentType: "image/jpeg" }); if (up.error && !temJa(up.error)) throw up.error;
-  const r = await SB.from("prontas").insert({ id: p.rid, path: p.path, kind: p.kind, ord: p.ord, author: p.author }); if (r.error && !temJa(r.error)){ if (!isNet(r.error)) SB.storage.from(PB).remove([p.path]); throw r.error; }
+  if (base) await sendBase(p.path, base);
+  const r = await SB.from("prontas").insert({ id: p.rid, path: p.path, kind: p.kind, ord: p.ord, author: p.author }); if (r.error && !temJa(r.error)){ if (!isNet(r.error)) SB.storage.from(PB).remove([p.path, basePath(p.path)]); throw r.error; }
 }
 const filaRows = async () => (await sessAll()).filter(r => /^__fila__/.test(r.id) && st.me && r.uid === st.me.id);
 let filaBusy = false;
@@ -3217,7 +3287,7 @@ async function flushFila(){
   if (filaBusy || !st.me || net.off) return; filaBusy = true; let n = 0;
   try{
     for (const r of await filaRows()){
-      try{ await sendPronta(r, r.blob); await sessDel(r.id); n++; if (r.link) { fluxo.link = r.link; await linkPronta(r.rid); } }
+      try{ await sendPronta(r, r.blob, r.base ? new Blob([r.base], { type: "image/jpeg" }) : null); await sessDel(r.id); n++; if (r.link) { fluxo.link = r.link; await linkPronta(r.rid); } }
       catch(e){ if (isNet(e)) break; console.warn("fila", e); toast("Uma montagem guardada não subiu" + errHint(e), 4000); }
     }
   }finally{ filaBusy = false; }
@@ -3700,7 +3770,7 @@ $("#upEquipe").addEventListener("click", async () => {
   });
 })();
 /* versão nova: atualiza sozinho ao abrir; com o app aberto, avisa */
-const APP_VER = "2026-12-24d";
+const APP_VER = "2026-12-24e";
 async function checkVer(abrindo){
   try{
     const v = (await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json()).v;
