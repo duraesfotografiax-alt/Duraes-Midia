@@ -159,7 +159,9 @@ var ALLP=PURPOSES;
 function HOST(){return G&&G.host_id===ME.id}
 function customP(c){var it=[];for(var i=1;i<=(c.count||1);i++)it.push({id:'v'+i,title:'Vídeo '+i});
   return{id:c.id,kind:'videos',custom:true,title:c.title,tag:'Vídeos',playlist:c.playlist,items:it,desc:'Assista um vídeo por vez. O próximo libera quando você terminar o anterior.'}}
-function allP(){return ALLP.concat(((G&&G.custom)||[]).map(customP))}
+// limpa o que vem do banco antes de virar tela
+function custs(){return((G&&G.custom)||[]).map(function(c){return{id:String(c.id||'').replace(/[^\w-]/g,''),title:String(c.title||'').replace(/[<>"]/g,''),playlist:String(c.playlist||'').replace(/[^\w-]/g,''),count:Math.max(1,Math.min(500,parseInt(c.count,10)||1))}})}
+function allP(){return ALLP.concat(custs().map(customP))}
 function enabled(){return G?allP().filter(function(p){return p.custom||(G.purposes||[]).indexOf(p.id)>=0}):[]}
 function today(){var d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
 function blank(){return{watched:{},daily:{},nt:{},ev:[],seen:0}}
@@ -228,7 +230,7 @@ function curIdx(p){
   return p.items.length-1;
 }
 function videosHtml(p){
-  var l=wl(D,p.id),i=curIdx(p),e=p.items[i],done=l.indexOf(e.id)>=0,pl=p.custom?p.playlist:(G.playlist||''),h='';
+  var l=wl(D,p.id),i=curIdx(p),e=p.items[i],done=l.indexOf(e.id)>=0,pl=p.custom?p.playlist:String(G.playlist||'').replace(/[^\w-]/g,''),h='';
   if(p.intelli){
     var nt=D.nt[e.id]||'';
     h+='<div class="stage im"><div class="imtag">PROJETO INTELLIMEN</div><h2>'+esc(e.title)+'</h2><p class="lead">'+esc(e.text)+'</p>'+
@@ -277,7 +279,7 @@ function painel(){
     return '<label class="chk" style="cursor:pointer"><input type="checkbox" data-toggle="'+p.id+'" '+(on?'checked':'')+' style="width:20px;height:20px"> <div><b style="font-weight:500">'+esc(p.title)+'</b><div class="sub">'+esc(p.tag)+'</div></div></label>'}).join('')+
     '<h3>Playlist dos 21 dias</h3><div class="plbox"><input id="pl-in" type="text" placeholder="Link da playlist do YouTube" value="'+esc(G.playlist||'')+'"><button class="btn" data-savepl="1">Salvar</button></div></div>';
   h+='<div class="card"><h2>Propósitos de vídeo</h2><p class="sub">Cole o link de qualquer playlist do YouTube. Os vídeos liberam um de cada vez.</p>'+
-    ((G.custom||[]).map(function(c){return '<div class="chk"><div style="flex:1"><b style="font-weight:500">'+esc(c.title)+'</b><div class="sub">'+c.count+' vídeos</div></div><button class="btn" data-delc="'+c.id+'">Remover</button></div>'}).join(''))+
+    (custs().map(function(c){return '<div class="chk"><div style="flex:1"><b style="font-weight:500">'+esc(c.title)+'</b><div class="sub">'+c.count+' vídeos</div></div><button class="btn" data-delc="'+c.id+'">Remover</button></div>'}).join(''))+
     '<h3>Adicionar</h3><label class="sub" for="cT">Nome do propósito</label><div class="plbox"><input id="cT" placeholder="Ex.: Fé inteligente"></div>'+
     '<label class="sub" for="cL">Link da playlist</label><div class="plbox"><input id="cL" placeholder="https://youtube.com/playlist?list=..."></div>'+
     '<label class="sub" for="cN">Quantidade de vídeos</label><div class="plbox"><input id="cN" type="number" min="1" placeholder="preenche sozinho"><button class="btn" id="cCount">Contar vídeos</button></div>'+

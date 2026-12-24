@@ -1,0 +1,3 @@
+*.sql.bak
+CHAVES*
+.env*
