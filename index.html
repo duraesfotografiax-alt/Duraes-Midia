@@ -12,8 +12,8 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="config.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/supabase.js"></script>
 <style>
 :root{
   box-sizing:border-box;
@@ -430,6 +430,8 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
 /* iPhone dá zoom sozinho em campo com letra menor que 16px e a tela fica "solta" para os lados */
 @media (pointer:coarse){input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}}
 .seg,.chips{overscroll-behavior-x:contain}
+@media (max-width:640px){.phbtns{flex-wrap:wrap}.phbtns>.btn{flex:1 1 calc(50% - 8px);min-width:0}}
+@media (max-width:380px){.zbar{gap:3px;padding-left:4px;padding-right:4px}.zbar>*{margin:0!important}.zbar button{min-width:0!important;width:auto!important;padding:0!important;flex:1 1 30px!important}.zbar input{min-width:0!important;flex:1 1 34px!important;width:34px}}
 #v-poster .stage canvas{background:#e9e7e3}
 .chip.folder{color:var(--text)}
 .chip.folder svg{color:var(--accent)}
@@ -606,7 +608,7 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
         <div class="big"><svg class="i"><use href="#i-photo"/></svg></div>
         <div><strong style="color:var(--text);font-size:15px">Comece pelas fotos da reunião</strong><br>Escolha várias de uma vez na galeria.</div>
       </div>
-      <div class="row" style="margin-top:12px">
+      <div class="row phbtns" style="margin-top:12px">
         <label class="btn primary filebtn wide"><svg class="i"><use href="#i-plus"/></svg>Adicionar fotos<input id="fileIn" type="file" accept="image/*" multiple></label>
         <label class="btn filebtn wide" id="camBtn"><svg class="i"><use href="#i-plus"/></svg>Tirar foto<input id="camIn" type="file" accept="image/*" capture="environment"></label>
         <button class="btn soft wide" id="aiPick" hidden><svg class="i"><use href="#i-spark"/></svg>Escolher com IA</button>
@@ -1054,6 +1056,7 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
   <p class="vinfo" id="vInfo"></p>
   <div class="vact"><button class="btn" id="vMark">Marcar</button><button class="btn" id="vShare">Enviar</button><button class="btn primary" id="vEdit">Editar</button></div>
 </div>
+<button class="btn primary" id="verBar" hidden style="position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:60;white-space:nowrap">Tem versão nova. Toque para atualizar</button>
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="modal"><div class="box2"><p style="margin:0 0 10px;font-weight:700">Toque e segure a imagem para salvar</p><img id="modalImg" alt="Imagem pronta"><div class="row" style="margin-top:12px"><button class="btn wide" id="modalClose">Fechar</button></div></div></div>
 
@@ -1134,6 +1137,15 @@ const WORK = 1800;
 function loadImage(src){
   return new Promise((res, rej) => { const i = new Image(); if (/^https?:/.test(src)) i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
+/* sinal ruim: tenta de novo em vez de sumir com a imagem */
+async function loadImageRetry(src, alive){
+  const waits = [0, 1500, 4000, 10000, 25000, 60000];
+  for (let k = 0; ; k++){
+    if (waits[k]) await new Promise(r => setTimeout(r, waits[k]));
+    if (alive && !alive()) throw new Error("trocou");
+    try{ return await loadImage(src); }catch(e){ if (k >= waits.length - 1) throw e; }
+  }
+}
 let heicLib = null;
 function loadScript(src){
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("script")); document.head.appendChild(s); });
@@ -1183,9 +1195,9 @@ function defaultAdj(){
   return { exposure: 0, brightness: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0,
     temperature: 0, tint: 0, vibrance: 0, saturation: 0, clarity: 0, curve: [[0, 0], [1, 1]] };
 }
-$("#camIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (!f.length) return; const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); const fi = $("#fileIn"); fi.files = dt.files; fi.dispatchEvent(new Event("change")); });
-$("#fileIn").addEventListener("change", async e => {
-  const files = [...e.target.files]; e.target.value = "";
+$("#camIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addPhotos(f); });
+$("#fileIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; addPhotos(f); });
+async function addPhotos(files){
   const stt = $("#aiStatus");
   if (!files.length){ stt.textContent = "Nenhuma foto chegou. Se a galeria nem abriu, abra este link no Chrome ou Safari."; return; }
   stt.textContent = "Recebi " + files.length + " foto(s). Abrindo…";
@@ -1207,27 +1219,45 @@ $("#fileIn").addEventListener("change", async e => {
   sortPhotos();
   if (st.slots.every(s => !s.photoId)) autoFill();
   renderTray(); draw();
-});
+}
 
 /* ---------- Sessão: fotos continuam ao sair e voltar ---------- */
 const SESS_DIAS = 3;
-let sessDB = null;
-const sessReady = new Promise(res => {
-  try{
-    const r = indexedDB.open("duraes-sessao", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("fotos", { keyPath: "id" });
-    r.onsuccess = () => { sessDB = r.result; res(sessDB); };
-    r.onerror = () => res(null);
-  }catch(e){ res(null); }
-});
-try{ if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
-function sessStore(mode){ return sessDB ? sessDB.transaction("fotos", mode).objectStore("fotos") : null; }
-async function sessPut(o){ await sessReady; try{ const s = sessStore("readwrite"); if (s) s.put(o); }catch(e){} }
-async function sessDel(id){ await sessReady; try{ const s = sessStore("readwrite"); if (s) s.delete(id); }catch(e){} }
-async function sessAll(){
-  await sessReady;
-  return new Promise(res => { try{ const s = sessStore("readonly"); if (!s) return res([]); const r = s.getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }catch(e){ res([]); } });
+let sessDB = null, sessReady = null;
+function sessOpen(){
+  if (sessDB) return Promise.resolve(sessDB);
+  if (!sessReady) sessReady = new Promise(res => {
+    const end = db => { sessReady = null; res(db); };
+    try{
+      const r = indexedDB.open("duraes-sessao", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("fotos", { keyPath: "id" });
+      r.onsuccess = () => { sessDB = r.result; sessDB.onclose = () => { sessDB = null; }; end(sessDB); };
+      r.onerror = r.onblocked = () => end(null);
+    }catch(e){ end(null); }
+  });
+  return sessReady;
 }
+try{ if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+async function sessDo(mode, fn, fail){
+  for (let k = 0; k < 2; k++){
+    const db = await sessOpen(); if (!db) return fail;
+    try{
+      return await new Promise((res, rej) => {
+        const tx = db.transaction("fotos", mode), r = fn(tx.objectStore("fotos"));
+        tx.oncomplete = () => res(r.result); tx.onerror = tx.onabort = () => rej(tx.error || new Error("db"));
+      });
+    }catch(e){ try{ db.close(); }catch(_){} if (sessDB === db) sessDB = null; }
+  }
+  return fail;
+}
+// o Safari às vezes recusa guardar Blob; guarda os bytes e remonta ao ler
+const blobBytes = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsArrayBuffer(b); });
+async function sessPut(o){
+  try{ if (o.blob){ const buf = await blobBytes(o.blob); o = Object.assign({}, o, { buf, mime: o.blob.type || "image/jpeg" }); delete o.blob; } }catch(e){}
+  return sessDo("readwrite", s => s.put(o));
+}
+const sessDel = id => sessDo("readwrite", s => s.delete(id));
+const sessAll = async () => ((await sessDo("readonly", s => s.getAll(), [])) || []).map(o => { if (o.buf){ o.blob = new Blob([o.buf], { type: o.mime }); delete o.buf; } return o; });
 const canvasBlob = (c, q = .92) => new Promise(r => c.toBlob(r, "image/jpeg", q));
 async function sessSavePhoto(p, order){
   const blob = await canvasBlob(p.work);
@@ -1260,13 +1290,15 @@ async function cloudClear(){
   const dir = syncDir(); if (!dir) return;
   try{ const r = await SB.storage.from(PB).list(dir, { limit: 500 }); if (!r.error && r.data && r.data.length) await SB.storage.from(PB).remove(r.data.map(f => dir + "/" + f.name)); }catch(e){}
 }
-let syncBusy = false;
+let syncBusy = false, syncGen = 0;
 async function syncFotos(){
   const dir = syncDir(); if (!dir || syncBusy || sessRestoring) return;
   syncBusy = true;
+  const gen = syncGen, had = new Set(st.photos.filter(p => p.cloud && !p.upBusy).map(p => p.id));
   try{
     const r = await SB.storage.from(PB).list(dir, { limit: 300 });
     if (r.error || !r.data){ if (r.error) syncFail("não consegui ver as fotos da conta (" + (r.error.message || r.error) + ")"); return; }
+    if (gen !== syncGen) return;
     const remote = new Map(), now = Date.now(), old = [];
     for (const f of r.data){
       const m = /^(\d+)_(\d+)_([a-z0-9]+)\.jpg$/.exec(f.name); if (!m) continue;
@@ -1277,7 +1309,7 @@ async function syncFotos(){
     let changed = false;
     // saiu em outro aparelho: tira daqui também
     for (const p of [...st.photos]){
-      if (p.cloud && !remote.has(p.id) && !p.upBusy){
+      if (had.has(p.id) && !remote.has(p.id) && !p.upBusy){
         st.photos = st.photos.filter(q => q !== p); sessDel(p.id);
         st.slots.forEach(sl => { if (sl.photoId === p.id){ sl.photoId = null; sl.zoom = 1; sl.ox = 0; sl.oy = 0; } });
         changed = true;
@@ -1290,6 +1322,7 @@ async function syncFotos(){
       try{
         const d = await SB.storage.from(PB).download(dir + "/" + f.name); if (d.error) continue;
         const img = await decodeBlob(d.data);
+        if (gen !== syncGen) return;
         const c = document.createElement("canvas"); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
         c.getContext("2d").drawImage(img, 0, 0);
         const ph = { id, name: "foto", work: c, thumb: makeThumb(c), adj: defaultAdj(), proc: null, procKey: "", taken: f.taken, seq: f.seq, cloud: true };
@@ -1337,7 +1370,7 @@ async function sessSaveArt(){
   saveSession();
 }
 async function clearSession(){
-  cloudClear();
+  syncGen++; cloudClear();
   for (const p of st.photos) sessDel(p.id);
   st.photos = []; st.slots.forEach(s => { s.photoId = null; s.zoom = 1; s.ox = 0; s.oy = 0; }); st.sel = 0;
   renderTray(); draw(); syncAdjUI(); saveSession();
@@ -1348,6 +1381,12 @@ async function restoreSession(){
   try{
     const ss = LS.get("sessao", null);
     const rows = await sessAll();
+    const ig = rows.find(r => r.id === "__igreja__");
+    if (ig){
+      if (ig.dia === dayKey(Date.now())){ try{ art.bg = await decodeBlob(ig.blob); art.bgToday = true; art.bgSrc = null; renderLayers(); }catch(e){} }
+      else sessDel(ig.id);
+      rows.splice(rows.indexOf(ig), 1);
+    }
     if (!rows.length) return;
     if (!ss || Date.now() - (ss.t || 0) > SESS_DIAS * 864e5){
       rows.forEach(r => sessDel(r.id)); LS.set("sessao", null); return;
@@ -1385,7 +1424,8 @@ async function restoreSession(){
     }
     sortPhotos(); renderFormats(); renderLayoutChips(); renderTray(); syncTxUI(); draw(); drawArt(); syncAdjUI();
     if (fotos.length) $("#aiStatus").textContent = fotos.length + " foto(s) da última edição recuperadas. Para começar do zero, toque em Limpar fotos.";
-  }finally{ sessRestoring = false; }
+  }catch(e){ console.warn("sessão", e); }
+  finally{ sessRestoring = false; if (st.logos.length) setLogos(st.logos); drawArt(); }
 }
 
 /* ---------- Hora em que a foto foi tirada (só dados confiáveis) ---------- */
@@ -1879,7 +1919,7 @@ $("#eraseMGo").addEventListener("click", async () => {
   const copy = document.createElement("canvas"); copy.width = w.width; copy.height = w.height; copy.getContext("2d").drawImage(w, 0, 0);
   eUndo.push({ id: ph.id, c: copy }); if (eUndo.length > 8) eUndo.shift();
   const sm = document.createElement("canvas"); sm.width = st.eMask.width; sm.height = st.eMask.height;
-  const sx = sm.getContext("2d"); sx.filter = "blur(2px)"; sx.drawImage(st.eMask, 0, 0); sx.drawImage(st.eMask, 0, 0);
+  const sx = sm.getContext("2d"); softMask(sx, st.eMask);
   toast("Apagando…", 1500); await new Promise(r => setTimeout(r, 30));
   const ok = inpaint(w, sm);
   st.eMask = null; st.eDirty = false; photoRefresh(ph);
@@ -2159,7 +2199,7 @@ function logoApplyState(sv){
     const now = JSON.parse(sv.pos);
     Object.keys(Object.assign({}, prevPos, now)).forEach(id => {
       const a = prevPos[id], b = now[id];
-      if (b && (!a || a.size !== b.size || a.bottom !== b.bottom)) SB.from("logos").update({ size: b.size, bottom: b.bottom }).eq("id", id).then(() => { const l = st.logos.find(x => x.id === id); if (l){ l.size = b.size; l.bottom = b.bottom; } });
+      if (b && (!a || a.size !== b.size || a.bottom !== b.bottom)) SB.from("logos").update({ size: b.size, bottom: b.bottom }).eq("id", id).then(() => { const l = st.logos.find(x => x.id === id); if (l) logoSaved(l, b.size, b.bottom); });
     });
   }
 }
@@ -2184,13 +2224,24 @@ function setLogoSliders(){
 }
 function applyLogoPos(){
   if (!st.logoId) return;
-  const loc = LS.get("logoPos", {})[st.logoId];
-  const l = st.logos.find(x => x.id === st.logoId);
-  // o ajuste salvo pelo administrador vale para toda a equipe; o local só entra se não houver
-  const pos = (l && l.size != null) ? { size: +l.size, bottom: +(l.bottom != null ? l.bottom : 4.5) } : loc;
+  const loc = LS.get("logoPos", {})[st.logoId], l = st.logos.find(x => x.id === st.logoId);
+  const pos = loc || (l && l.size != null ? { size: +l.size, bottom: +(l.bottom != null ? l.bottom : 4.5) } : null);
   if (pos){ st.logoSize = pos.size; st.logoBottom = pos.bottom; }
   setLogoSliders();
 }
+/* ajuste novo do administrador chega para todos uma vez; depois cada um pode mexer sem perder ao voltar para o app */
+const logoKey = l => +l.size + "|" + +(l.bottom != null ? l.bottom : 4.5);
+function logoServerSync(){
+  const seen = LS.get("logoSeen", {}), pos = LS.get("logoPos", {}); let cur = false, ch = false;
+  st.logos.forEach(l => {
+    if (l.size == null || seen[l.id] === logoKey(l)) return;
+    seen[l.id] = logoKey(l); pos[l.id] = { size: +l.size, bottom: +(l.bottom != null ? l.bottom : 4.5) }; ch = true;
+    if (l.id === st.logoId) cur = true;
+  });
+  if (ch){ LS.set("logoSeen", seen); LS.set("logoPos", pos); }
+  return cur;
+}
+function logoSaved(l, size, bottom){ l.size = size; l.bottom = bottom; const seen = LS.get("logoSeen", {}); seen[l.id] = logoKey(l); LS.set("logoSeen", seen); }
 let logoPosTimer = 0;
 function logoTargets(id){
   const l = st.logos.find(x => x.id === id);
@@ -2207,18 +2258,24 @@ function saveLogoPos(){
   logoPosTimer = setTimeout(async () => {
     const r = await SB.from("logos").update({ size, bottom }).in("id", ids).select("id");
     if (r.error || !r.data || !r.data.length) toast("Não salvou o ajuste para a equipe" + errHint(r.error), 3400);
-    if (!r.error && r.data) r.data.forEach(x => { const l = st.logos.find(y => y.id === x.id); if (l){ l.size = size; l.bottom = bottom; } });
+    if (!r.error && r.data) r.data.forEach(x => { const l = st.logos.find(y => y.id === x.id); if (l) logoSaved(l, size, bottom); });
   }, 700);
 }
 function setLogos(list){
   st.logos = list;
-  list.forEach(l => { if (!logoImgs.has(l.id)){ logoImgs.set(l.id, null); const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { logoImgs.set(l.id, im); if (l.id === st.logoId) renderFormats(); draw(); drawArt(); if (typeof renderLayers === "function") renderLayers(); }; im.src = logoSrc(l); } });
+  const curNew = !sessRestoring && logoServerSync();
+  list.forEach(l => {
+    if (logoImgs.has(l.id)) return;
+    logoImgs.set(l.id, null);
+    loadImageRetry(logoSrc(l)).then(im => { logoImgs.set(l.id, im); if (l.id === st.logoId) renderFormats(); draw(); drawArt(); if (typeof renderLayers === "function") renderLayers(); })
+      .catch(() => logoImgs.delete(l.id));
+  });
   if (st.logoId && !list.find(l => l.id === st.logoId)) st.logoId = null;
   if (st.logoTopId && !list.find(l => l.id === st.logoTopId)) st.logoTopId = null;
   if (!st.logoId && !st._logoTouched){
     const def = list.find(l => l.id === LS.get("lastLogo", null)) || list.find(l => l.id === st.cfg.defaultLogoId) || list[0];
     if (def){ st.logoId = def.id; applyLogoPos(); }
-  } else if (st.logoId){ const cur = list.find(l => l.id === st.logoId); if (cur && cur.size != null) applyLogoPos(); }
+  } else if (curNew) applyLogoPos();
   renderLogoChips(); renderLogoLib(); draw();
   if (typeof renderArtLogoChips === "function"){ renderArtLogoChips(); renderLayers(); }
 }
@@ -2375,7 +2432,7 @@ function renderLogoLib(){
       it.querySelector("img").src = logoSrc(l); it.querySelector(".nm").textContent = logoLabel(l);
       const isDef = st.cfg.defaultLogoId === l.id;
       const db = it.querySelector('[data-a="def"]'); db.textContent = isDef ? "★ Padrão" : "Padrão"; db.disabled = isDef;
-      db.addEventListener("click", () => { st.cfg.defaultLogoId = l.id; saveCfg(); renderLogoLib(); toast("Logo padrão definida"); });
+      db.addEventListener("click", () => { st.cfg.defaultLogoId = l.id; saveCfg("default_logo_id"); renderLogoLib(); toast("Logo padrão definida"); });
       const mv = it.querySelector(".mv");
       mv.innerHTML = '<option value="">Mover…</option>' + folders.filter(([x]) => x !== f).map(([x]) => '<option></option>').join("") + '<option value="__nova">Nova pasta…</option>';
       [...mv.options].slice(1, -1).forEach((o, k) => { const x = folders.filter(([y]) => y !== f)[k][0]; o.value = x; o.textContent = x; });
@@ -2407,8 +2464,10 @@ async function deleteLogo(l){
 }
 
 /* ---------- Library: foto da igreja, salvos e predefinições ---------- */
-async function saveCfg(){
-  const r = await SB.from("config").upsert({ igreja_id: st.igreja.id, bg_path: st.cfg.bgAssetId || null, default_logo_id: st.cfg.defaultLogoId || null }, { onConflict: "igreja_id" });
+// grava só o campo que mudou: antes, trocar a logo padrão com a internet ruim apagava a foto da igreja de todos
+async function saveCfg(campo){
+  const v = campo === "bg_path" ? st.cfg.bgAssetId : st.cfg.defaultLogoId;
+  const r = await SB.from("config").upsert({ igreja_id: st.igreja.id, [campo]: v || null }, { onConflict: "igreja_id" });
   if (r.error){ toast("Não deu para salvar" + errHint(r.error), 3800); return false; }
   return true;
 }
@@ -2417,11 +2476,21 @@ function applyCfg(){
   const prev = $("#bgPrev");
   if (src){
     prev.src = src; prev.hidden = false;
-    if (art.bgSrc !== src && !art.bgToday){ art.bgSrc = src; loadImage(src).then(i => { art.bg = i; renderLayers(); drawArt(); }).catch(() => {}); }
+    if (art.bgSrc !== src && !art.bgToday){
+      art.bgSrc = src; art.bgFail = false;
+      loadImageRetry(src, () => art.bgSrc === src && !art.bgToday)
+        .then(i => { if (art.bgToday || art.bgSrc !== src) return; art.bg = i; art.bgFail = false; renderLayers(); drawArt(); bgNote(); })
+        .catch(() => { if (art.bgSrc === src){ art.bgSrc = null; art.bgFail = true; bgNote(); } });
+    }
   } else prev.hidden = true;
-  $("#artBgNote").textContent = src || art.bgToday ? "" : "Suba a foto da igreja em Biblioteca para ela aparecer ao fundo.";
-  drawArt();
+  bgNote(); drawArt();
 }
+function bgNote(){
+  const src = st.cfg.bgAssetId;
+  $("#artBgNote").textContent = art.bgFail && !art.bg ? "A foto da igreja não carregou. Verifique a internet: ela volta sozinha quando o sinal voltar."
+    : src || art.bgToday ? "" : "Suba a foto da igreja em Biblioteca para ela aparecer ao fundo.";
+}
+window.addEventListener("online", () => { if (st.igreja) applyCfg(); if (st.logos.length) setLogos(st.logos); });
 $("#bgIn").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try{
@@ -2432,9 +2501,9 @@ $("#bgIn").addEventListener("change", async e => {
     const up = await SB.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg" });
     if (up.error) throw up.error;
     st.cfg.bgAssetId = path;
-    if (!(await saveCfg())){ st.cfg.bgAssetId = old; return; }
+    if (!(await saveCfg("bg_path"))){ st.cfg.bgAssetId = old; return; }
     if (old) SB.storage.from(BUCKET).remove([old]);
-    art.bgToday = false; art.bgSrc = null; applyCfg(); toast("Foto da igreja salva");
+    art.bgToday = false; art.bgSrc = null; sessDel("__igreja__"); applyCfg(); toast("Foto da igreja salva");
   }catch(err){ toast("Não deu para salvar a foto" + errHint(err), 3800); }
 });
 
@@ -2846,7 +2915,7 @@ $("#artPaste").addEventListener("click", async () => {
 document.addEventListener("paste", e => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find(x => /^image\//.test(x.type)); if (f && !/INPUT|TEXTAREA/.test((e.target.tagName || ""))) artFromBlob(f); });
 $("#artBgIn").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try{ art.bg = await fileToWork(f); art.bgToday = true; if (art.church === "nao"){ art.church = "misturar"; } renderArtChips(); applyCfg(); }catch(err){ toast("Não deu para abrir a foto"); }
+  try{ art.bg = await fileToWork(f); art.bgToday = true; art.bgFail = false; canvasBlob(art.bg).then(b => b && sessPut({ id: "__igreja__", name: "igreja", blob: b, order: -2, dia: dayKey(Date.now()) })); if (art.church === "nao"){ art.church = "misturar"; } renderArtChips(); applyCfg(); }catch(err){ toast("Não deu para abrir a foto"); }
 });
 [["chOp", "chOp", "%"], ["chH", "chH", "%"], ["txtSize", "txt", ""], ["addrSize", "addrTxt", ""], ["shadeOp", "shade", "%"]].forEach(([id, k, u]) =>
   bindRange(id, v => v + u, v => { art[k] = v; saveArtPref(); drawArt(); }));
@@ -3001,7 +3070,7 @@ $("#eraseGo").addEventListener("click", () => {
   const copy = document.createElement("canvas"); copy.width = art.img.width; copy.height = art.img.height; copy.getContext("2d").drawImage(art.img, 0, 0);
   art.undo.push(copy); if (art.undo.length > 6) art.undo.shift();
   const sm = document.createElement("canvas"); sm.width = art.mask.width; sm.height = art.mask.height;
-  const sx = sm.getContext("2d"); sx.filter = "blur(2px)"; sx.drawImage(art.mask, 0, 0); sx.drawImage(art.mask, 0, 0);
+  const sx = sm.getContext("2d"); softMask(sx, art.mask);
   const ok = inpaint(art.img, sm);
   resetMask(); drawArt(); sessSaveArt();
   toast(ok ? "Apagado. Não ficou bom? Toque em Desfazer." : "Nada marcado");
@@ -3022,6 +3091,11 @@ function wrapLines(ctx, text, maxW){
   });
   return out;
 }
+function softMask(c, m){
+  if ("filter" in c) c.filter = "blur(2px)";
+  else { c.globalAlpha = .4; [[-2, 0], [2, 0], [0, -2], [0, 2]].forEach(([x, y]) => c.drawImage(m, x, y)); c.globalAlpha = 1; }
+  c.drawImage(m, 0, 0); c.drawImage(m, 0, 0);
+}
 let fadeCv = null, edgeCv = null;
 function churchY(H){ const h = chBandH(); return Math.max(-h * .6, Math.min(H - h * .4, H * art.by / 100)); }
 function churchFlip(H){ return churchY(H) + chBandH() / 2 > H / 2; }
@@ -3032,13 +3106,15 @@ function drawChurch(ctx, W, H){
   fadeCv.width = W; fadeCv.height = h;
   const f = fadeCv.getContext("2d"); f.clearRect(0, 0, W, h);
   const b = art.bg, base = Math.max(W / b.width, h / b.height), dw = b.width * base * art.cf.z, dh = b.height * base * art.cf.z;
+  const mx = Math.max(0, (W + dw) / 2 - Math.min(dw, W) * .3) / W; art.cf.x = clamp(art.cf.x, -mx, mx);
   const dx = W / 2 + art.cf.x * W - dw / 2, dy = h / 2 + art.cf.y * h - dh / 2;
   if (!edgeCv) edgeCv = document.createElement("canvas");
-  edgeCv.width = Math.max(1, Math.round(dw)); edgeCv.height = Math.max(1, Math.round(dh));
+  const es = Math.min(1, 1920 / Math.max(dw, dh)); // no iPhone, tela interna grande demais sai em branco
+  edgeCv.width = Math.max(1, Math.round(dw * es)); edgeCv.height = Math.max(1, Math.round(dh * es));
   const e = edgeCv.getContext("2d");
   if (art.church === "misturar") e.filter = "grayscale(.35) contrast(1.05)";
   e.drawImage(b, 0, 0, edgeCv.width, edgeCv.height); e.filter = "none";
-  const fx = Math.min(edgeCv.width * .14, W * .1), eg = e.createLinearGradient(0, 0, edgeCv.width, 0), q = fx / edgeCv.width;
+  const fx = Math.min(edgeCv.width * .14, W * .1 * es), eg = e.createLinearGradient(0, 0, edgeCv.width, 0), q = fx / edgeCv.width;
   eg.addColorStop(0, "rgba(0,0,0,0)"); eg.addColorStop(q, "rgba(0,0,0,1)"); eg.addColorStop(1 - q, "rgba(0,0,0,1)"); eg.addColorStop(1, "rgba(0,0,0,0)");
   const coversX = dx <= 0 && dx + dw >= W;
   if (!coversX){ e.globalCompositeOperation = "destination-in"; e.fillStyle = eg; e.fillRect(0, 0, edgeCv.width, edgeCv.height); e.globalCompositeOperation = "source-over"; }
@@ -3182,11 +3258,11 @@ function canShareFiles(){
 const PB = "prontas";
 const done = { items: [], editing: null, snaps: new Map(Object.entries(LS.get("snaps", {}) || {})), range: "hoje", mine: false };
 function snapshot(){
-  return { fmtId: st.fmt.id, layoutId: st.layoutId, gap: st.gap, logoId: st.logoId, logoSize: st.logoSize, logoBottom: st.logoBottom, logoTopId: st.logoTopId, logoTopSize: st.logoTopSize, logoTopY: st.logoTopY,
+  return { fmtId: st.fmt.id, fmtH: st.fmt.h, layoutId: st.layoutId, gap: st.gap, logoId: st.logoId, logoSize: st.logoSize, logoBottom: st.logoBottom, logoTopId: st.logoTopId, logoTopSize: st.logoTopSize, logoTopY: st.logoTopY,
     slots: st.slots.map(s => { const ph = s.photoId && st.photos.find(p => p.id === s.photoId); return Object.assign({}, s, ph ? { adj: JSON.parse(JSON.stringify(ph.adj)) } : {}); }), tx: Object.assign({}, st.tx) };
 }
 function restore(sn){
-  st.fmt = FORMATS.find(f => f.id === sn.fmtId) || FORMATS[0];
+  st.fmt = FORMATS.find(f => f.id === sn.fmtId) || (sn.fmtId === "mold" && sn.fmtH ? { id: "mold", name: "Moldura", w: 1080, h: sn.fmtH } : FORMATS[0]);
   st.layoutId = sn.layoutId; st.gap = sn.gap; st.logoId = sn.logoId; st.logoSize = sn.logoSize; st.logoBottom = sn.logoBottom; st._logoTouched = true;
   st.logoTopId = sn.logoTopId || null; if (sn.logoTopSize) st.logoTopSize = sn.logoTopSize; if (sn.logoTopY != null) st.logoTopY = sn.logoTopY; syncTopSliders();
   st.slots = sn.slots.map(s => {
@@ -3341,7 +3417,7 @@ $("#vShare").addEventListener("click", async () => {
   try{
     const b = await getBlob(it), f = new File([b], (it.kind === "art" ? "arte" : "montagem") + ".jpg", { type: "image/jpeg" });
     if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else await saveFile(f.name, b);
-  }catch(e){ if (e && e.name !== "AbortError") toast("Não deu para enviar. Tente baixar."); }
+  }catch(e){ if (e && e.name === "NotAllowedError") toast("Imagem pronta. Toque de novo em Enviar.", 3000); else if (e && e.name !== "AbortError") toast("Não deu para enviar. Tente baixar."); }
 });
 (() => {
   const v = $("#viewer"); let x0 = null, y0 = null;
@@ -3655,11 +3731,11 @@ function renderSheet(){
   if (th && th.url){
     ib.innerHTML = '<img alt="Arte ligada"><div class="row"><button class="btn small primary" data-a="sh">Compartilhar</button><button class="btn small" data-a="dl">Baixar</button><button class="btn small" data-a="un">Desligar</button></div>';
     ib.querySelector("img").src = th.url;
-    const getB = async () => { const r = await SB.storage.from(PB).download(th.path); if (r.error) throw r.error; return r.data; };
+    let bCache = null; const getB = async () => { if (bCache) return bCache; const r = await SB.storage.from(PB).download(th.path); if (r.error) throw r.error; return bCache = r.data; };
     ib.querySelector('[data-a="sh"]').addEventListener("click", async () => {
       try{ const bl = await getB(); const f = new File([bl], "postagem.jpg", { type: "image/jpeg" });
         if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else await saveFile("postagem.jpg", bl);
-      }catch(e){ if (e && e.name !== "AbortError") toast("Não deu para compartilhar. Use Baixar."); }
+      }catch(e){ if (e && e.name === "NotAllowedError") toast("Imagem pronta. Toque de novo em Compartilhar.", 3000); else if (e && e.name !== "AbortError") toast("Não deu para compartilhar. Use Baixar."); }
     });
     ib.querySelector('[data-a="dl"]').addEventListener("click", async () => { try{ await saveFile("postagem.jpg", await getB()); }catch(e){ toast("Não deu para baixar"); } });
     ib.querySelector('[data-a="un"]').addEventListener("click", async () => { if (await patchTask(t, { pronta_id: null, status: t.status === "pronta" ? "todo" : t.status })) renderSheet(); });
@@ -3925,7 +4001,7 @@ let jsPdfLoad = null;
 function loadJsPdf(){
   if (window.jspdf) return Promise.resolve();
   if (!jsPdfLoad) jsPdfLoad = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+    const s = document.createElement("script"); s.src = "lib/jspdf.umd.min.js";
     s.onload = res; s.onerror = () => { jsPdfLoad = null; rej(new Error("Sem internet para gerar o PDF")); }; document.head.appendChild(s);
   });
   return jsPdfLoad;
@@ -3988,19 +4064,19 @@ if (document.fonts && document.fonts.load){ Promise.all([document.fonts.load("60
 /* ---------- Supabase e login ---------- */
 const CFG = window.DURAES_CONFIG || {};
 const BUCKET = "midia";
-let SB = null, recovering = false, entered = false;
+let SB = null, recovering = false, entered = false, hiddenAt = 0;
 st.isAdmin = false;
 function pub(path){ return SB ? SB.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : ""; }
 function errHint(e){
   const m = String((e && (e.message || e.error_description)) || "");
   if (/row-level security|permission|not authorized|unauthorized|403/i.test(m)) return ". Só o administrador pode fazer isso.";
   if (/exceeded|too large|413/i.test(m)) return ". Arquivo grande demais.";
-  if (/failed to fetch|networkerror/i.test(m)) return ". Verifique a internet.";
+  if (/failed to fetch|networkerror|load failed|network connection/i.test(m)) return ". Verifique a internet.";
   return m ? " (" + m + ")" : "";
 }
 async function loadLogos(){
   const r = await SB.from("logos").select("*").order("created_at");
-  if (!r.error) setLogos(r.data);
+  if (!r.error && (r.data.length || !st.logos.length)) setLogos(r.data);
 }
 async function loadLayouts(){
   const r = await SB.from("layouts").select("id,name,faixas,created_at").order("created_at");
@@ -4038,7 +4114,7 @@ function ptErr(e){
   if (/valid email|invalid format/i.test(m)) return "Digite um e-mail válido.";
   if (/rate limit|too many/i.test(m)) return "Muitas tentativas. Espere alguns minutos.";
   if (/provider is not enabled|unsupported provider/i.test(m)) return "O login com Google ainda não foi ativado no Supabase.";
-  if (/fetch/i.test(m)) return "Sem conexão com a internet.";
+  if (/fetch|load failed|network/i.test(m)) return "Sem conexão com a internet.";
   return "Não deu certo: " + m;
 }
 const backUrl = () => location.origin + location.pathname;
@@ -4086,11 +4162,26 @@ $("#pendCheck").addEventListener("click", async () => enter((await SB.auth.getSe
 $("#hello").addEventListener("click", () => $('nav.top [data-view="lib"]').click());
 $("#hello").style.cursor = "pointer";
 
-async function enter(session){
+let enterQ = Promise.resolve(), retryT = 0;
+function enter(session){ enterQ = enterQ.then(() => enterNow(session)).catch(e => semRede(e)); return enterQ; }
+function semRede(e){
+  console.warn("entrar:", e);
+  if (!st.me){ showAuth("authForm"); amsg("Sem conexão com o servidor. Tentando de novo…", true); }
+  clearTimeout(retryT); retryT = setTimeout(recheck, 5000);
+}
+async function recheck(){
+  if (recovering || !SB) return;
+  const { data, error } = await SB.auth.getSession().catch(error => ({ data: {}, error }));
+  if (error) return semRede(error);
+  if (!data.session && st.me) return semRede(new Error("sessão"));
+  return enter(data.session);
+}
+async function enterNow(session){
   if (recovering) return;
-  if (!session){ entered = false; showAuth("authForm"); return; }
+  if (!session){ entered = false; showAuth("authForm"); if ($("#aMsg").textContent === "Entrando…") amsg(""); return; }
   const u = session.user, meta = u.user_metadata || {};
   const r = await SB.from("profiles").select("*").eq("id", u.id).maybeSingle();
+  if (r.error) throw r.error;
   const p = r.data;
   const name = (p && p.name) || meta.name || meta.full_name || (u.email || "").split("@")[0];
   const first = String(name).trim().split(/\s+/)[0] || "você";
@@ -4098,11 +4189,12 @@ async function enter(session){
     const code = pendConvite(); setPend("convitePend", "");
     const j = await SB.rpc("entrar_convite", { p_codigo: code });
     if (j.error){ amsg(rpcErr(j.error), true); }
-    else { toast("Você entrou na equipe " + j.data, 3600); return enter(session); }
+    else { toast("Você entrou na equipe " + j.data, 3600); return enterNow(session); }
   }
   if (!p || !p.igreja_id){ showStart(first, p); return; }
-  const ig = (await SB.from("igrejas").select("*").eq("id", p.igreja_id).maybeSingle()).data;
-  const ok = (await SB.rpc("is_approved")).data === true;
+  const igR = await SB.from("igrejas").select("*").eq("id", p.igreja_id).maybeSingle(); if (igR.error) throw igR.error;
+  const apR = await SB.rpc("is_approved"); if (apR.error) throw apR.error;
+  const ig = igR.data, ok = apR.data === true;
   if (!ok){
     if (ig && ig.dono === u.id){ showPay(ig, first); return; }
     showAuth("authPending");
@@ -4273,7 +4365,7 @@ function codeFrom(t){ t = String(t || "").trim(); const m = t.match(/convite=([a
   if (c || pl){ q.delete("convite"); q.delete("plano"); const rest = q.toString(); history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash); }
   if (c && $("#authForm")){ setTimeout(() => { if (!entered && !$("#auth").hidden && !$("#authForm").hidden){ setMode("up"); amsg("Você recebeu um convite. Crie a sua conta (ou entre, se já tiver) e você cai direto na equipe."); } }, 50); }
 })();
-function rpcErr(e){ const m = String((e && e.message) || ""); return /fetch/i.test(m) ? "Sem conexão com a internet." : m.replace(/^.*?:\s*/, "") || "Não deu certo."; }
+function rpcErr(e){ const m = String((e && e.message) || ""); return /fetch|load failed|network/i.test(m) ? "Sem conexão com a internet." : m.replace(/^.*?:\s*/, "") || "Não deu certo."; }
 let startPlano = getPend("planoPend") || "equipe";
 function syncPick(box, attr, val){ $$("#" + box + " .pp").forEach(b => b.setAttribute("aria-pressed", b.dataset[attr] === val)); }
 $$("#planPick .pp").forEach(b => b.addEventListener("click", () => { startPlano = b.dataset.plano; syncPick("planPick", "plano", startPlano); }));
@@ -4415,16 +4507,34 @@ $("#upEquipe").addEventListener("click", async () => {
     return;
   }
   SB = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  try{ if (Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k))) amsg("Entrando…"); }catch(e){}
   SB.auth.onAuthStateChange((ev, session) => {
     if (ev === "PASSWORD_RECOVERY"){ recovering = true; showAuth("authRecover"); amsg("Digite sua nova senha."); return; }
-    if (ev === "SIGNED_OUT"){ entered = false; showAuth("authForm"); return; }
-    if (ev === "SIGNED_IN" || ev === "INITIAL_SESSION") setTimeout(() => enter(session), 0);
+    if (ev === "SIGNED_OUT"){ entered = false; st.me = null; clearTimeout(retryT); showAuth("authForm"); return; }
+    if (entered && session && st.me && st.me.id === session.user.id) return;
+    if (ev === "SIGNED_IN" || ev === "INITIAL_SESSION" || ev === "TOKEN_REFRESHED") setTimeout(() => enter(session), 0);
   });
   document.addEventListener("visibilitychange", async () => {
-    if (document.visibilityState !== "visible" || !entered || recovering) return;
-    entered = false; enter((await SB.auth.getSession()).data.session);
+    // voltar da galeria ou da câmera não recarrega tudo: só depois de 1 minuto fora
+    if (document.visibilityState !== "visible"){ hiddenAt = Date.now(); return; }
+    if (!entered || recovering || Date.now() - hiddenAt < 60000) return;
+    entered = false; recheck();
   });
 })();
+/* versão nova: atualiza sozinho ao abrir; com o app aberto, avisa */
+const APP_VER = "2026-12-24a";
+async function checkVer(abrindo){
+  try{
+    const v = (await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json()).v;
+    if (!v || v === APP_VER) return;
+    let ja = null; try{ ja = sessionStorage.getItem("verTry"); }catch(e){ return; }
+    if (abrindo && ja !== v && !/access_token|code=/.test(location.href)){ sessionStorage.setItem("verTry", v); location.reload(); return; }
+    $("#verBar").hidden = false;
+  }catch(e){}
+}
+$("#verBar").addEventListener("click", () => { flushSession(); setTimeout(() => location.reload(), 300); });
+checkVer(true);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVer(false); });
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 })();
 </script>
