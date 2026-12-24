@@ -281,7 +281,7 @@ function writeSession(){
     LS.set("sessao", { t: Date.now(), fmtId: st.fmt.id, fmtH: st.fmt.h, layoutId: st.layoutId, gap: st.gap, sel: st.sel,
       logoId: st.logoId, logoSize: st.logoSize, logoBottom: st.logoBottom, logoTopId: st.logoTopId, logoTopSize: st.logoTopSize, logoTopY: st.logoTopY,
       slots: st.slots.map(s => ({ photoId: s.photoId, zoom: s.zoom, ox: s.ox, oy: s.oy })), tx: st.tx, adj, order: st.photos.map(p => p.id),
-      arte: art.img ? { zoom: art.zoom, ox: art.ox, oy: art.oy, front: art.front } : null });
+      arte: art.img ? { zoom: art.zoom, ox: art.ox, oy: art.oy, foff: art.els ? art.els.map((e, i) => e.on ? -1 : i).filter(i => i >= 0) : art.foff } : null });
   }
 }
 async function sessSaveArt(){
@@ -1722,7 +1722,7 @@ function renderLayers(){
     const b = document.createElement("button"); b.textContent = n; b.setAttribute("aria-pressed", art.layer === v);
     if (v === "igreja" && (art.church === "nao" || !art.bg)) b.disabled = true;
     if (v === "logo" && !artLogo()) b.disabled = true;
-    b.addEventListener("click", () => { art.layer = v; renderLayers(); drawArt(); });
+    b.addEventListener("click", () => { art.layer = v; if (art.pick){ art.pick = false; syncFront(); } renderLayers(); drawArt(); });
     box.appendChild(b);
   });
   if (art.layer === "igreja" && (art.church === "nao" || !art.bg)) art.layer = "arte";
@@ -1819,13 +1819,13 @@ $("#progSave").addEventListener("click", async () => {
 });
 
 /* arquivos */
-function resetMask(){ art.mask = null; art.maskDirty = false; art.imgVer++; }
+function resetMask(){ art.mask = null; art.maskDirty = false; }
 $("#artIn").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try{ art.img = await fileToWork(f); art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.front = null; art.cut = null; syncFront(); resetMask(); drawArt(); sessSaveArt(); }
+  try{ art.img = await fileToWork(f); art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.foff = []; art.fmask = null; resetMask(); drawArt(); sessSaveArt(); }
   catch(err){ toast("Não deu para abrir a arte"); }
 });
-async function artFromBlob(b){ try{ art.img = await fileToWork(new File([b], "arte.png", { type: b.type || "image/png" })); art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.front = null; art.cut = null; syncFront(); resetMask(); drawArt(); sessSaveArt(); toast("Arte colada", 1800); }catch(err){ toast("Não deu para abrir a arte"); } }
+async function artFromBlob(b){ try{ art.img = await fileToWork(new File([b], "arte.png", { type: b.type || "image/png" })); art.zoom = 1; art.ox = 0; art.oy = 0; art.undo = []; art.foff = []; art.fmask = null; resetMask(); drawArt(); sessSaveArt(); toast("Arte colada", 1800); }catch(err){ toast("Não deu para abrir a arte"); } }
 $("#artPaste").addEventListener("click", async () => {
   try{
     const items = await navigator.clipboard.read();
@@ -1876,7 +1876,7 @@ function chBandH(){ return Math.round(art.fmt.h * art.chH / 100); }
     art.maskDirty = true;
   };
   cv.addEventListener("pointerdown", e => {
-    const p = toC(e); if (art.pick && art.img) return pickFront(p); pts.set(e.pointerId, p);
+    const p = toC(e); if (art.pick && art.img){ e.preventDefault(); try{ cv.setPointerCapture(e.pointerId); }catch(_){} return frDown(p, e.pointerId); } pts.set(e.pointerId, p);
     try{ cv.setPointerCapture(e.pointerId); }catch(_){}
     if (pts.size === 1){ g = { last: p, dist: 0 }; if (art.layer === "apagar"){ paint(p, p); drawArt(); } }
     else if (pts.size === 2 && g){
@@ -1885,6 +1885,7 @@ function chBandH(){ return Math.round(art.fmt.h * art.chH / 100); }
     }
   });
   cv.addEventListener("pointermove", e => {
+    if (art.pick) return frMove(toC(e), e.pointerId);
     if (!pts.has(e.pointerId) || !g) return;
     const p = toC(e); pts.set(e.pointerId, p);
     if (pts.size >= 2 && g.dist){
@@ -1907,6 +1908,7 @@ function chBandH(){ return Math.round(art.fmt.h * art.chH / 100); }
     g.last = p; drawArt();
   });
   const up = e => {
+    if (art.pick) frUp(e.pointerId);
     pts.delete(e.pointerId);
     if (!pts.size){ if (g && art.layer !== "apagar") saveArtPref(); g = null; }
     else if (g){ g.last = [...pts.values()][0]; g.dist = 0; }
@@ -1992,7 +1994,7 @@ $("#eraseGo").addEventListener("click", () => {
   art.undo.push(copy); if (art.undo.length > 6) art.undo.shift();
   const sm = document.createElement("canvas"); sm.width = art.mask.width; sm.height = art.mask.height;
   const sx = sm.getContext("2d"); softMask(sx, art.mask);
-  const ok = inpaint(art.img, sm);
+  const ok = inpaint(art.img, sm); art.imgVer++;
   resetMask(); drawArt(); sessSaveArt();
   toast(ok ? "Apagado. Não ficou bom? Toque em Desfazer." : "Nada marcado");
 });
@@ -2064,7 +2066,7 @@ function renderArt(ctx, preview){
     ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "700 " + Math.round(44 * k) + "px Archivo, sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha a arte recebida", W / 2, H * .42);
   }
-  drawChurch(ctx, W, H); if (art.front) drawFront(ctx, W, H);
+  drawChurch(ctx, W, H); drawFront(ctx, preview);
   if (preview && art.layer === "igreja" && art.bg && art.church !== "nao"){
     ctx.save(); ctx.setLineDash([14 * k, 10 * k]); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 3 * k;
     ctx.strokeRect(4, churchY(H) + 4, W - 8, chBandH() - 8); ctx.restore();
@@ -2142,11 +2144,12 @@ function drawArt(){
   const cv = $("#artPv"); if (!cv) return;
   if (cv.width !== art.fmt.w || cv.height !== art.fmt.h){ cv.width = art.fmt.w; cv.height = art.fmt.h; }
   renderArt(cv.getContext("2d"), true);
-  saveSession();
+  saveSession(); autoFront();
 }
 
 /* ---------- Export ---------- */
 async function makeBlob(kind){
+  if (kind === "art" && art.detP) await Promise.race([art.detP, new Promise(r => setTimeout(r, 20000))]);
   const f = kind === "art" ? art.fmt : st.fmt;
   const c = document.createElement("canvas"); c.width = f.w; c.height = f.h;
   const ctx = c.getContext("2d");
@@ -3099,36 +3102,72 @@ $("#okSee").addEventListener("click", () => { $("#okSheet").classList.remove("on
 $("#okMore").addEventListener("click", () => $("#okSheet").classList.remove("on"));
 $("#okSheet").addEventListener("click", e => { if (e.target.id === "okSheet") $("#okSheet").classList.remove("on"); });
 
-/* ---------- Arte: título na frente da igreja ---------- */
-art.front = null; art.cut = null; art.imgVer = 0; art.pick = false;
-function frontCut(){
-  const f = art.front; if (!f || !art.img) return null;
-  const key = art.imgVer + "|" + f.c + "|" + f.tol; if (art.cut && art.cut.key === key) return art.cut.cv;
-  const cv = (art.cut && art.cut.cv) || document.createElement("canvas"); cv.width = art.img.width; cv.height = art.img.height;
-  const x = cv.getContext("2d", { willReadFrequently: true }); x.drawImage(art.img, 0, 0);
-  const im = x.getImageData(0, 0, cv.width, cv.height), d = im.data, [r, g, b] = f.c, t0 = f.tol, soft = 26, lim2 = (t0 + soft) * (t0 + soft), in2 = t0 * t0;
-  for (let i = 0; i < d.length; i += 4){
-    const a = d[i] - r, e = d[i + 1] - g, h = d[i + 2] - b, q = a * a + e * e + h * h;
-    if (q >= lim2) d[i + 3] = 0; else if (q > in2) d[i + 3] = d[i + 3] * (1 - (Math.sqrt(q) - t0) / soft);
+/* ---------- Arte: a IA acha os textos e a igreja passa para trás deles ---------- */
+art.els = null; art.fmask = null; art.foff = []; art.imgVer = 0; art.pick = false; art.auto = LS.get("frAuto", true); art.det = null; art.detP = null; art.detErr = "";
+function frOn(){ return art.auto && art.img && art.bg && art.church !== "nao" && art.chOp; }
+function autoFront(){
+  if (!frOn() || curView() !== "arte" || art.detP) return;
+  if (art.det && art.det.img === art.img && art.det.ver === art.imgVer) return;
+  const img = art.img, ver = art.imgVer; art.det = { img, ver }; art.els = null; art.detErr = "";
+  art.detP = (async () => {
+    try{
+      await new Promise(r => setTimeout(r, 60));
+      const m = await import("./ia/titulo.js"), els = await m.achar(img);
+      if (art.img !== img || art.imgVer !== ver) return;
+      (art.foff || []).forEach(i => { if (els[i]) els[i].on = false; }); art.els = els;
+    }catch(e){ console.warn("texto da arte", e); if (art.det && art.det.img === img) art.detErr = isNet(e) ? "net" : "ap"; }
+  })();
+  syncFront();
+  art.detP.then(() => { art.detP = null; syncFront(); drawArt(); });
+}
+window.addEventListener("online", () => { if (art.detErr === "net"){ art.det = null; autoFront(); } });
+var frTmp = null;
+function drawFront(ctx, preview){
+  if (!frOn()) return;
+  const t = artXf(); ctx.save(); ctx.imageSmoothingQuality = "high";
+  (art.els || []).forEach(e => { if (e.on) ctx.drawImage(e.cv, t.x + e.x * t.sc, t.y + e.y * t.sc, e.w * t.sc, e.h * t.sc); });
+  if (art.fmask){
+    if (!frTmp) frTmp = document.createElement("canvas"); frTmp.width = art.img.width; frTmp.height = art.img.height;
+    const x = frTmp.getContext("2d"); x.drawImage(art.fmask, 0, 0); x.globalCompositeOperation = "source-in"; x.drawImage(art.img, 0, 0); x.globalCompositeOperation = "source-over";
+    ctx.drawImage(frTmp, t.x, t.y, art.img.width * t.sc, art.img.height * t.sc);
   }
-  x.putImageData(im, 0, 0); art.cut = { key, cv }; return cv;
+  if (preview && art.pick){
+    const k = Math.min(art.fmt.w, art.fmt.h) / 1080; ctx.lineWidth = 5 * k; ctx.lineJoin = "round";
+    (art.els || []).forEach(e => { ctx.strokeStyle = e.on ? "#ffc53d" : "rgba(255,255,255,.75)"; ctx.setLineDash(e.on ? [] : [14 * k, 10 * k]); ctx.strokeRect(t.x + e.x * t.sc, t.y + e.y * t.sc, e.w * t.sc, e.h * t.sc); });
+  }
+  ctx.restore();
 }
-function drawFront(ctx, W, H){ if (art.church === "nao" || !art.bg || !art.chOp) return; const c = frontCut(); if (c) drawCover(ctx, c, { x: 0, y: 0, w: W, h: H }, art); }
-function pickFront(p){
-  const t = artXf(), px = Math.round((p.x - t.x) / t.sc), py = Math.round((p.y - t.y) / t.sc); art.pick = false; renderLayers();
-  if (px < 2 || py < 2 || px > art.img.width - 3 || py > art.img.height - 3) return syncFront();
-  const s = document.createElement("canvas"); s.width = s.height = 5; const x = s.getContext("2d"); x.drawImage(art.img, px - 2, py - 2, 5, 5, 0, 0, 5, 5);
-  const d = x.getImageData(0, 0, 5, 5).data, m = k => { const a = []; for (let i = k; i < d.length; i += 4) a.push(d[i]); return a.sort((u, v) => u - v)[12]; };
-  art.front = { c: [m(0), m(1), m(2)], tol: 60 }; syncFront(); drawArt(); toast("Título na frente da igreja", 2000);
+var frG = null;
+function frDown(p, id){ if (!frG) frG = { id, p0: p, last: p, mov: false }; }
+function frMove(p, id){
+  if (!frG || frG.id !== id) return; const lim = 14 * art.fmt.w / 1080;
+  if (!frG.mov && Math.hypot(p.x - frG.p0.x, p.y - frG.p0.y) < lim) return; frG.mov = true;
+  if (!art.fmask){ art.fmask = document.createElement("canvas"); art.fmask.width = art.img.width; art.fmask.height = art.img.height; }
+  const t = artXf(), m = art.fmask.getContext("2d"), a = frG.last; m.strokeStyle = "#fff"; m.lineCap = m.lineJoin = "round"; m.lineWidth = art.brush / t.sc; m.shadowColor = "#fff"; m.shadowBlur = Math.min(8, art.brush / t.sc * .2);
+  m.beginPath(); m.moveTo((a.x - t.x) / t.sc, (a.y - t.y) / t.sc); m.lineTo((p.x - t.x) / t.sc, (p.y - t.y) / t.sc); m.stroke(); frG.last = p; drawArt();
 }
-function syncFront(){ const f = art.front; $("#frBox").hidden = !f; $("#frOff").hidden = !f; $("#frPick").textContent = art.pick ? "Toque na letra do título…" : f ? "Escolher outra cor" : "Título na frente"; if (f){ $("#frTol").value = f.tol; $("#frTolV").textContent = f.tol; } }
-$("#frPick").addEventListener("click", () => {
-  if (!art.img) return toast("Escolha a arte primeiro");
-  if (!art.bg || art.church === "nao") return toast("Coloque a foto da igreja primeiro");
-  art.pick = !art.pick; syncFront(); if (art.pick) $("#artHint").textContent = "Toque numa letra do título na arte."; else renderLayers();
-});
-$("#frOff").addEventListener("click", () => { art.front = null; art.cut = null; syncFront(); drawArt(); });
-bindRange("frTol", v => v, v => { if (art.front){ art.front.tol = v; drawArt(); } });
+function frUp(id){
+  if (!frG || frG.id !== id) return; const g = frG; frG = null; if (g.mov) return syncFront();
+  const t = artXf(), x = (g.p0.x - t.x) / t.sc, y = (g.p0.y - t.y) / t.sc;
+  const e = (art.els || []).filter(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  if (e){ e.on = !e.on; drawArt(); syncFront(); } else toast("Aqui não achei texto. Arraste o dedo para pintar o que fica na frente.", 2800);
+}
+function setPick(on){ art.pick = on; frG = null; syncFront(); if (!on) renderLayers(); drawArt(); }
+function syncFront(){
+  if (art.pick && !frOn()) art.pick = false;
+  const n = (art.els || []).filter(e => e.on).length, tot = (art.els || []).length, b = $("#frAuto");
+  b.setAttribute("aria-pressed", !!art.auto); $("#frRow").hidden = !frOn() || !!art.detP; $("#frBox").hidden = !art.pick; $("#frLimpa").hidden = !art.fmask;
+  $("#frPick").textContent = art.pick ? "Pronto" : "Escolher o que fica na frente"; $("#frPick").classList.toggle("primary", art.pick);
+  $("#frMsg").textContent = !art.auto ? "Desligado: a igreja passa por cima de tudo." : !art.img ? "Quando você escolher a arte, a IA acha os textos sozinha." : !frOn() ? "Coloque a foto da igreja para usar." :
+    art.detP ? "Identificando os textos da arte…" : art.detErr === "net" ? "Na primeira vez precisa de internet para baixar a IA. Tento de novo quando o sinal voltar." : art.detErr ? "Este celular não conseguiu identificar sozinho. Toque no botão e pinte o que fica na frente." :
+    tot ? n + " de " + tot + " textos na frente da igreja." : "Não achei texto nesta arte. Toque no botão e pinte o que fica na frente.";
+  if (art.pick) $("#artHint").textContent = "Toque num texto para ligar ou desligar. Arraste para pintar.";
+}
+$("#frAuto").addEventListener("click", () => { art.auto = !art.auto; LS.set("frAuto", art.auto); if (!art.auto) art.pick = false; syncFront(); renderLayers(); drawArt(); });
+$("#frPick").addEventListener("click", () => setPick(!art.pick));
+$("#frLimpa").addEventListener("click", () => { art.fmask = null; syncFront(); drawArt(); });
+bindRange("frBrush", v => v, v => { art.brush = v; });
+$$("#aSeg button").forEach(b => b.addEventListener("click", () => { if (art.pick && b.dataset.apane !== "a-igreja") setPick(false); syncFront(); }));
 
 /* ---------- Internet: guarda o que já foi carregado e segura o que não subiu ---------- */
 const net = { off: false };
@@ -3661,7 +3700,7 @@ $("#upEquipe").addEventListener("click", async () => {
   });
 })();
 /* versão nova: atualiza sozinho ao abrir; com o app aberto, avisa */
-const APP_VER = "2026-12-24c";
+const APP_VER = "2026-12-24d";
 async function checkVer(abrindo){
   try{
     const v = (await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json()).v;

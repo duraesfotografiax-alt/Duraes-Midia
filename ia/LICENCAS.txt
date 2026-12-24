@@ -1,0 +1,2 @@
+texto.onnx: PP-OCRv4 (PaddleOCR, Apache License 2.0), via @gutenye/ocr-models (MIT)
+ort*.mjs, ort*.wasm: onnxruntime-web 1.20.1 (Microsoft, MIT)

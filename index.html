@@ -457,7 +457,7 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
 .lcard .btn.small{padding:5px 8px;font-size:12px}
 .lcard .mv{flex:1;min-width:0;border:1.5px solid var(--line);background:var(--panel2);border-radius:10px;padding:4px;font-size:12px}
 </style>
-<link rel="stylesheet" href="novo.css?v=2026-12-24c">
+<link rel="stylesheet" href="novo.css?v=2026-12-24d">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -811,6 +811,11 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
     </details>
     </div>
     <div class="apane" id="a-igreja">
+    <h3>Igreja atrás dos textos</h3>
+    <button class="tog" id="frAuto" aria-pressed="true"><span class="knob"></span><span>Identificar sozinho com IA</span></button>
+    <p class="muted" id="frMsg" role="status" style="margin:8px 2px"></p>
+    <div class="row" id="frRow" hidden><button class="btn small" id="frPick">Escolher o que fica na frente</button><button class="btn small" id="frLimpa" hidden>Limpar pintura</button></div>
+    <div class="box" id="frBox" style="margin-top:8px" hidden><label class="sl">Pincel <input type="range" id="frBrush" min="10" max="160" value="50"><span class="v" id="frBrushV">50</span></label></div>
     <h3>Igreja ao fundo</h3>
     <div class="chips" id="churchMode"></div>
     <div class="box" style="margin-top:8px">
@@ -822,10 +827,6 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
       <button class="btn small" id="chReset">Igreja no lugar original</button>
     </div>
     <p class="muted" id="artBgNote"></p>
-    <h3>Igreja atrás do título</h3>
-    <p class="muted" style="margin:0 0 8px">Toque no botão e depois numa letra do título. A igreja passa para trás das letras dessa cor.</p>
-    <div class="row"><button class="btn primary small" id="frPick">Título na frente</button><button class="btn small" id="frOff" hidden>Desligar</button></div>
-    <div class="box" id="frBox" style="margin-top:8px" hidden><label class="sl">Alcance da cor <input type="range" id="frTol" min="10" max="160" value="60"><span class="v" id="frTolV">60</span></label></div>
     </div>
     <div class="apane" id="a-logo">
 
@@ -1118,6 +1119,6 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="modal"><div class="box2"><p style="margin:0 0 10px;font-weight:700">Toque e segure a imagem para salvar</p><img id="modalImg" alt="Imagem pronta"><div class="row" style="margin-top:12px"><button class="btn wide" id="modalClose">Fechar</button></div></div></div>
 
-<script src="app.js?v=2026-12-24c"></script>
+<script src="app.js?v=2026-12-24d"></script>
 </body>
 </html>

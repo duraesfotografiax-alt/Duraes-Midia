@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e mostra as notificações do Fluxo da Mídia.
-const VER = "2026-12-24c", CASCA = "duraes-app-" + VER, IMG = "duraes-img-1";
+const VER = "2026-12-24d", CASCA = "duraes-app-" + VER, IMG = "duraes-img-1";
 const ARQ = ["./", "app.js?v=" + VER, "novo.css?v=" + VER, "config.js", "lib/supabase.js", "lib/jszip.min.js", "lib/jspdf.umd.min.js", "fonts/archivo.woff2", "fonts/oswald.woff2", "manifest.json", "icon-192.png"];
 // guarda o app inteiro no celular: ou grava tudo, ou nada
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CASCA).then(c => c.addAll(ARQ.map(u => new Request(u, { cache: "reload" }))))); });
@@ -30,7 +30,11 @@ self.addEventListener("fetch", e => {
     })()); return;
   }
   if (p === "version.json") return;
-  if (/^(app\.js|novo\.css|config\.js|heic-csp\.js|manifest\.json|icon-|lib\/|fonts\/)/.test(p))
+  // IA de achar texto: 16 MB, baixa uma vez só e fica entre as versões
+  if (p.startsWith("ia/") && p !== "ia/titulo.js"){
+    e.respondWith((async () => { const c = await caches.open("duraes-ia-1"), h = await c.match(r.url); if (h) return h; const n = await fetch(r); if (n.ok) c.put(r.url, n.clone()).catch(() => {}); return n; })()); return;
+  }
+  if (/^(app\.js|novo\.css|config\.js|heic-csp\.js|manifest\.json|icon-|lib\/|fonts\/|ia\/titulo\.js)/.test(p))
     e.respondWith((async () => {
       const c = await caches.open(CASCA), h = await c.match(r.url); if (h) return h;
       const n = await fetch(r); if (n.ok) c.put(r.url, n.clone()).catch(() => {}); return n;
