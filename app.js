@@ -3050,8 +3050,25 @@ function renderHomeNow(){
   $("#tileIgreja").style.backgroundImage = igreja ? 'url("' + igreja.replace(/["\\]/g, "") + '")' : "";
   const hj = done.items.filter(i => dayKey(i.created_at) === dayKey(Date.now())).length; $("#nDone").textContent = hj || "";
   $("#nDoneD").textContent = hj ? "Feitas hoje" : "Baixar e enviar";
+  renderFilm([...new Set(pr.slice(0, 8).map(i => i.url).concat(st.photos.slice(0, 8).map(p => p.thumb), igreja || []))].slice(0, 8));
   const row = $("#hLast"); row.textContent = ""; $("#hLastSec").hidden = row.hidden = !pr.length;
   pr.slice(0, 10).forEach(it => { const b = document.createElement("button"), im = document.createElement("img"); im.alt = "Montagem pronta"; im.loading = "lazy"; im.src = it.url; b.appendChild(im); b.addEventListener("click", () => openViewer(done.items.indexOf(it))); row.appendChild(b); });
+}
+/* painel do topo: as fotos da própria igreja passando devagar */
+let filmKey = null;
+function renderFilm(urls){
+  const key = urls.map(u => u.split("?")[0].slice(-60)).join("|"); if (key === filmKey) return; filmKey = key;
+  const ic = [["", "i-photo"], ["b", "i-art"], ["c", "i-grid"], ["", "i-star"], ["b", "i-church"], ["c", "i-photo"]];
+  $$("#film > div").forEach((col, k) => {
+    col.textContent = ""; const mine = urls.filter((_, i) => i % 2 === k), tiles = [];
+    for (let i = 0; i < Math.max(5, mine.length); i++) tiles.push({ u: mine.length ? mine[i % mine.length] : "", c: ic[(i * 2 + k) % 6] });
+    if (mine.length && mine.length < 3) tiles.forEach((t, i) => { if (i % 2) t.u = ""; });
+    tiles.concat(tiles).forEach(t => {
+      const e = document.createElement("i"), icon = () => { e.className = t.c[0]; e.innerHTML = '<svg class="i"><use href="#' + t.c[1] + '"/></svg>'; };
+      if (t.u){ const im = document.createElement("img"); im.alt = ""; im.decoding = "async"; im.onerror = icon; im.src = t.u; e.appendChild(im); } else icon();
+      col.appendChild(e);
+    });
+  });
 }
 $("#hNow").addEventListener("click", () => { if (nowAct) nowAct(); else goView("mont"); });
 /* animações */
@@ -3644,7 +3661,7 @@ $("#upEquipe").addEventListener("click", async () => {
   });
 })();
 /* versão nova: atualiza sozinho ao abrir; com o app aberto, avisa */
-const APP_VER = "2026-12-24b";
+const APP_VER = "2026-12-24c";
 async function checkVer(abrindo){
   try{
     const v = (await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json()).v;

@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e mostra as notificações do Fluxo da Mídia.
-const VER = "2026-12-24b", CASCA = "duraes-app-" + VER, IMG = "duraes-img-1";
+const VER = "2026-12-24c", CASCA = "duraes-app-" + VER, IMG = "duraes-img-1";
 const ARQ = ["./", "app.js?v=" + VER, "novo.css?v=" + VER, "config.js", "lib/supabase.js", "lib/jszip.min.js", "lib/jspdf.umd.min.js", "fonts/archivo.woff2", "fonts/oswald.woff2", "manifest.json", "icon-192.png"];
 // guarda o app inteiro no celular: ou grava tudo, ou nada
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CASCA).then(c => c.addAll(ARQ.map(u => new Request(u, { cache: "reload" }))))); });
