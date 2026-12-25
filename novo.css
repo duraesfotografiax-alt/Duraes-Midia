@@ -188,3 +188,4 @@ body.navhide .dl{bottom:auto}
 .lgpad b{display:block;font-size:14px}
 .lgpad small{display:block;font-size:12.5px;line-height:1.35;opacity:.75;margin-top:2px}
 .lgpad .btn{flex:none}
+#p-logo input[type=range]:disabled{pointer-events:none}
