@@ -2326,6 +2326,11 @@ function closestFmt(w, h){
   const r = Math.log(w / h);
   return FORMATS.reduce((b, f) => Math.abs(Math.log(f.w / f.h) - r) < Math.abs(Math.log(b.w / b.h) - r) ? f : b);
 }
+async function abriuSolta(abre){
+  abre(); const ph = fotoColada(); let tirou = false;
+  if (ph){ toast("Conferindo a logo…", 1500); await new Promise(r => setTimeout(r, 40)); tirou = soltaLogo(ph, true); if (tirou){ setLogoSliders(); renderLogoChips(); renderTray(); draw(); } }
+  toast(tirou ? "Tirei a logo que estava colada por baixo. Confira e toque em Atualizar." : "Fotos soltas. Arrume e toque em Atualizar.", tirou ? 5000 : 3400);
+}
 async function editItem(it){
   if (it.pend) return toast("Esta ainda não subiu. Edite quando a internet voltar.", 3200);
   closeViewer();
@@ -2333,14 +2338,13 @@ async function editItem(it){
   if (it.kind === "art") return editArt(it);
   const sn = done.snaps.get(it.id), abre = () => { done.editing = it.id; done.editKind = "mont"; updateAddBtn(); $('nav.top [data-view="mont"]').click(); };
   if (sn && (!sn.path || sn.path === it.path) && sn.slots.some(s => s.photoId) && sn.slots.every(s => !s.photoId || st.photos.find(p => p.id === s.photoId))){
-    restore(sn); abre(); toast("Fotos soltas. Arrume e toque em Atualizar.", 3400);
-    return;
+    restore(sn); return abriuSolta(abre);
   }
   toast("Abrindo para editar…");
   try{
     const b = await SB.storage.from(PB).download(basePath(it.path));
     if (b.error && isNet(b.error)) throw b.error;
-    if (!b.error && await abreMont(b.data, it)){ abre(); toast("Fotos soltas. Arrume e toque em Atualizar.", 3400); return; }
+    if (!b.error && await abreMont(b.data, it)) return abriuSolta(abre);
     const ph = await fotoDe(await getBlob(it), "pronta-" + String(it.id).slice(0, 6)), c = ph.work;
     st.photos.push(ph); sessSavePhoto(ph, Date.now());
     st.fmt = closestFmt(c.width, c.height); st.layoutId = "b1"; st.gap = 0;
@@ -2353,46 +2357,94 @@ async function editItem(it){
     toast(it.created_by && st.me && it.created_by !== st.me.id ? "Esta é antiga e está tudo colado. Para soltar, peça para " + (it.author || "quem fez") + " abrir o app atualizado, ou apague a logo com a borracha e escolha de novo." : "Esta é antiga e está tudo colado. Para trocar a logo, apague com a borracha e escolha de novo.", 6500);
   }catch(e){ toast("Não deu para abrir esta imagem" + errHint(e), 3600); }
 }
-/* Montagem antiga: acha a logo colada no rodapé (o tamanho anda de 0,5 em 0,5, então dá para testar as posições exatas), apaga e devolve ela solta */
+/* Montagem antiga: acha a logo colada no rodapé, apaga e devolve ela solta.
+   1º testa os tamanhos exatos do app (de 0,5 em 0,5); se não bater, procura a mesma figura em qualquer tamanho e altura (outro arquivo da mesma logo). */
 function achaLogo(c){
   const W = c.width, H = c.height, d = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data; let best = null;
   const dif = (x, y, p) => { const i = (y * W + x) * 4; return (Math.abs(d[i] - p[2]) + Math.abs(d[i + 1] - p[3]) + Math.abs(d[i + 2] - p[4])) / 3; };
+  const media = (P, n, lw, lh, x0, y0, lim) => { let s = 0, q = 0; for (let i = 0; i < n; i++){ const px = Math.floor(x0 + P[i][0] * lw), py = Math.floor(y0 + P[i][1] * lh); if (px < 0 || py < 0 || px >= W || py >= H) continue; s += Math.min(90, dif(px, py, P[i])); q++; if (lim && q === 12 && s / q > lim) return 999; } return q < n * .7 ? 999 : s / q; };
+  const pega = (v, n) => { const o = []; let s = 7; for (let i = 0; i < n; i++){ s = (s * 48271) % 2147483647; o.push(v[s % v.length]); } return o; };
+  const ts = [];
   st.logos.forEach(l => {
     const im = logoImgs.get(l.id), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height); if (!iw || !ih) return;
-    const w = 480, h = Math.max(1, Math.round(w * ih / iw)); if (h > 1600) return;
-    const t = document.createElement("canvas"); t.width = w; t.height = h; const x = t.getContext("2d"); x.drawImage(im, 0, 0, w, h);
-    const a = x.getImageData(0, 0, w, h).data, al = (px, py) => px < 0 || py < 0 || px >= w || py >= h ? 0 : a[(py * w + px) * 4 + 3], den = [], fora = [];
-    for (let py = -12; py < h + 12; py++) for (let px = -12; px < w + 12; px++){
-      const k = (py * w + px) * 4;
-      if (al(px, py) > 250){ if (al(px - 1, py) > 250 && al(px + 1, py) > 250 && al(px, py - 1) > 250 && al(px, py + 1) > 250) den.push([(px + .5) / w, (py + .5) / h, a[k], a[k + 1], a[k + 2]]); }
-      else if (al(px, py) < 5) for (const [ox, oy] of [[9, 0], [-9, 0], [0, 9], [0, -9]]) if (al(px + ox, py + oy) > 250){ const q = ((py + oy) * w + px + ox) * 4; fora.push([(px + .5) / w, (py + .5) / h, a[q], a[q + 1], a[q + 2]]); break; }
-    }
-    if (den.length < 30 || fora.length < 20) return;
-    const pega = (v, n) => { const o = []; let s = 7; for (let i = 0; i < n; i++){ s = (s * 48271) % 2147483647; o.push(v[s % v.length]); } return o; }, D = pega(den, 220), F = pega(fora, 220);
-    const media = (P, n, lw, lh, x0, y0, lim) => { let s = 0, q = 0; for (let i = 0; i < n; i++){ const px = Math.floor(x0 + P[i][0] * lw), py = Math.floor(y0 + P[i][1] * lh); if (px < 0 || py < 0 || px >= W || py >= H) continue; s += Math.min(90, dif(px, py, P[i])); q++; if (lim && q === 12 && s / q > lim) return 999; } return q < n * .7 ? 999 : s / q; };
-    for (let z = 4; z <= 110; z += .5){
-      const lw = W * z / 100, lh = lw * ih / iw; if (lh > H * 1.05) break;
-      for (let b = -10; b <= 30; b += .5){
-        const x0 = (W - lw) / 2, y0 = H - H * b / 100 - lh; if (media(D, 40, lw, lh, x0, y0, 30) > 26) continue;
-        const e = media(D, 220, lw, lh, x0, y0); if (e > 20) continue;
-        const f = media(F, 220, lw, lh, x0, y0); if (f === 999 || f < 22 || f < e * 2.2) continue;
-        const nota = f - e * 3 + Math.min(z, 30) * .1; if (!best || nota > best.nota) best = { nota, l, im, z, b, x0, y0, lw, lh };
-      }
-    }
+    let t = l._tpl; if (!t || t.im !== im) t = l._tpl = moldeLogo(im, iw, ih);
+    if (t.den.length < 30 || t.fora.length < 20) return;
+    ts.push({ l, im, iw, ih, t, D: pega(t.den, 220), F: pega(t.fora, 220) });
   });
+  const prova = (T, lw, lh, x0, y0, z, b, max) => {
+    if (media(T.D, 40, lw, lh, x0, y0, max + 12) > max + 6) return;
+    const e = media(T.D, 220, lw, lh, x0, y0); if (e > max) return;
+    const f = media(T.F, 220, lw, lh, x0, y0); if (f === 999 || f < 22 || f < e * 2) return;
+    const nota = f - e * 3 + Math.min(z, 30) * .1; if (!best || nota > best.nota) best = { nota, l: T.l, im: T.im, z, b, x0, y0, lw, lh };
+  };
+  for (const T of ts) for (let z = 4; z <= 150; z += .5){
+    const lw = W * z / 100, lh = lw * T.ih / T.iw, tw = lw * T.t.bw; if (tw > W * 1.02 || tw < 16) continue;
+    for (let b = -40; b <= 30; b += .5) prova(T, lw, lh, (W - lw) / 2, H - H * b / 100 - lh, z, b, 22);
+  }
+  if (best) return best;
+  for (const T of ts) for (let tw = W * .05; tw <= W * .8; tw *= 1.03){
+    const lw = tw / T.t.bw, lh = lw * T.ih / T.iw, th = lh * T.t.bh, x0 = W / 2 - lw * T.t.cx, z = lw / W * 100;
+    for (let y = H * .5; y + th <= H * 1.01; y += Math.max(2, th * .03)){ const y0 = y - T.t.by * lh; prova(T, lw, lh, x0, y0, z, (H - y0 - lh) / H * 100, 24); }
+  }
+  if (best){ // encosta certinho
+    const T = ts.find(t => t.l === best.l);
+    for (let k = 0; k < 2; k++){ const o = best, a = k ? 1 : 3; for (let dz = -a; dz <= a; dz++) for (let dy = -a; dy <= a; dy++) for (let dx = -a; dx <= a; dx++){ const lw = o.lw + dz * (k ? 1 : 2) / T.t.bw, lh = lw * T.ih / T.iw, x0 = o.x0 + (o.lw - lw) * T.t.cx + dx, y0 = o.y0 + (o.lh - lh) * (T.t.by + T.t.bh / 2) + dy; prova(T, lw, lh, x0, y0, lw / W * 100, (H - y0 - lh) / H * 100, 24); } }
+    best.livre = true;
+  }
   return best;
 }
-function soltaLogo(ph){
-  let a = null; try{ a = achaLogo(ph.work); }catch(e){ console.warn("logo colada", e); } if (!a) return false;
-  const w = ph.work, m = document.createElement("canvas"); m.width = w.width; m.height = w.height;
-  const x = m.getContext("2d", { willReadFrequently: true }), g = Math.max(2, Math.round(w.width / 360));
-  for (let k = 0; k < 2; k++) for (const [i, j] of [[0, 0], [g, 0], [-g, 0], [0, g], [0, -g], [g, g], [-g, g], [g, -g], [-g, -g]]) x.drawImage(a.im, a.x0 + i, a.y0 + j, a.lw, a.lh);
-  const md = x.getImageData(0, 0, m.width, m.height).data; let n = 0; for (let i = 3; i < md.length; i += 4) if (md[i] > 20) n++;
-  if (n > m.width * m.height * .2) return false; // moldura grande: apagar estragaria a foto
-  const copy = document.createElement("canvas"); copy.width = w.width; copy.height = w.height; copy.getContext("2d").drawImage(w, 0, 0); eUndo.push({ id: ph.id, c: copy }); if (eUndo.length > 8) eUndo.shift();
-  inpaint(w, m); ph.thumb = makeThumb(w); sessSavePhoto(ph, Date.now());
-  st.logoId = a.l.id; st.logoSize = a.z; st.logoBottom = a.b; usaPadrao(); return true;
+function moldeLogo(im, iw, ih){ // pontos da figura e de fora dela, já sem a borda transparente do arquivo
+  const mk = (w, h, sx, sy, sw, sh) => { const t = document.createElement("canvas"); t.width = w; t.height = h; const x = t.getContext("2d"); x.drawImage(im, sx, sy, sw, sh, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
+  const k0 = 400 / Math.max(iw, ih), w0 = Math.max(1, Math.round(iw * k0)), h0 = Math.max(1, Math.round(ih * k0)), q = mk(w0, h0, 0, 0, iw, ih); let x0 = w0, y0 = h0, x1 = -1, y1 = -1;
+  for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) if (q[(y * w0 + x) * 4 + 3] > 60){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const r = { im, den: [], fora: [] }; if (x1 < 0) return r;
+  const bx = x0 / w0, by = y0 / h0, bw = (x1 - x0 + 1) / w0, bh = (y1 - y0 + 1) / h0, ar = bh * ih / (bw * iw), w = ar > 2 ? Math.round(960 / ar) : 480, h = Math.max(1, Math.round(w * ar)), a = mk(w, h, bx * iw, by * ih, bw * iw, bh * ih);
+  Object.assign(r, { by, bw, bh, cx: bx + bw / 2 });
+  const al = (px, py) => px < 0 || py < 0 || px >= w || py >= h ? 0 : a[(py * w + px) * 4 + 3], rel = (px, py, k) => [bx + (px + .5) / w * bw, by + (py + .5) / h * bh, a[k], a[k + 1], a[k + 2]];
+  for (let py = -12; py < h + 12; py++) for (let px = -12; px < w + 12; px++){
+    if (al(px, py) > 245){ if (al(px - 2, py) > 245 && al(px + 2, py) > 245 && al(px, py - 2) > 245 && al(px, py + 2) > 245) r.den.push(rel(px, py, (py * w + px) * 4)); }
+    else if (al(px, py) < 5) for (const [ox, oy] of [[10, 0], [-10, 0], [0, 10], [0, -10]]) if (al(px + ox, py + oy) > 245){ r.fora.push(rel(px, py, ((py + oy) * w + px + ox) * 4)); break; }
+  }
+  return r;
 }
+function tapaFuros(m){ // o miolo da logo (ex.: a pomba) também sai, senão sobra pedaço quando há uma logo por cima da outra
+  const x = m.getContext("2d", { willReadFrequently: true }), W = m.width, H = m.height, im = x.getImageData(0, 0, W, H), d = im.data, v = new Uint8Array(W * H); let n = 0;
+  for (let i = 0; i < W * H; i++) if (d[i * 4 + 3] > 20){ v[i] = 1; n++; }
+  const enche = (i0, marca) => { const p = [i0], o = [i0]; v[i0] = marca; while (p.length){ const i = p.pop(), px = i % W; for (const j of [px ? i - 1 : -1, px < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && !v[j]){ v[j] = marca; p.push(j); o.push(j); } } return o; };
+  for (let k = 0; k < W; k++){ if (!v[k]) enche(k, 2); if (!v[(H - 1) * W + k]) enche((H - 1) * W + k, 2); } for (let k = 0; k < H; k++){ if (!v[k * W]) enche(k * W, 2); if (!v[k * W + W - 1]) enche(k * W + W - 1, 2); }
+  const lim = n * .4; for (let i = 0; i < W * H; i++) if (!v[i]){ const o = enche(i, 3); if (o.length < lim) o.forEach(j => { d[j * 4 + 3] = 255; }); }
+  x.putImageData(im, 0, 0); return n;
+}
+function soltaLogo(ph, manter){
+  let w = ph.work, ult = null, nvz = 0, copy = null;
+  if (!w.getContext){ const c = document.createElement("canvas"); c.width = w.width; c.height = w.height; c.getContext("2d").drawImage(w, 0, 0); w = ph.work = c; }
+  for (; nvz < 3; nvz++){ // pode haver mais de uma colada
+    let a = null; try{ a = achaLogo(w); }catch(e){ console.warn("logo colada", e); } if (!a) break;
+    const m = document.createElement("canvas"); m.width = w.width; m.height = w.height;
+    const x = m.getContext("2d", { willReadFrequently: true }), g = Math.max(2, Math.round(w.width / (a.livre ? 250 : 360)));
+    for (let k = 0; k < 2; k++) for (const [i, j] of [[0, 0], [g, 0], [-g, 0], [0, g], [0, -g], [g, g], [-g, g], [g, -g], [-g, -g]]) x.drawImage(a.im, a.x0 + i, a.y0 + j, a.lw, a.lh);
+    if (tapaFuros(m) > m.width * m.height * .2) break; // moldura grande: apagar estragaria a foto
+    if (!copy){ copy = document.createElement("canvas"); copy.width = w.width; copy.height = w.height; copy.getContext("2d").drawImage(w, 0, 0); }
+    inpaint(w, m); ult = ult || a;
+  }
+  if (!ult) return false;
+  eUndo.push({ id: ph.id, c: copy }); if (eUndo.length > 8) eUndo.shift();
+  ph.proc = null; ph.procKey = ""; ph.thumb = makeThumb(w); sessSavePhoto(ph, ph.seq || Date.now());
+  if (!manter || !st.logoId){ st.logoId = ult.l.id; st.logoSize = clamp(Math.round(ult.z * 2) / 2, 4, 150); st.logoBottom = clamp(Math.round(ult.b * 2) / 2, -40, 30); }
+  usaPadrao(); return true;
+}
+/* Uma foto só, do tamanho exato da arte: é imagem já pronta reaberta; pode ter logo colada por baixo da nova */
+function fotoColada(){
+  const cheias = st.slots.filter(s => s.photoId); if (cells().length !== 1 || cheias.length !== 1) return null;
+  const ph = st.photos.find(p => p.id === cheias[0].photoId); if (!ph) return null;
+  return /^pronta-/.test(ph.name) || (Math.abs(ph.work.width / ph.work.height - st.fmt.w / st.fmt.h) < .004 && ph.work.width === st.fmt.w) ? ph : null;
+}
+$("#logoTira").addEventListener("click", async () => {
+  const s = st.slots[st.sel], ph = s && st.photos.find(p => p.id === s.photoId); if (!ph) return toast("Toque primeiro na foto que tem a logo colada");
+  toast("Procurando a logo…", 1500); await new Promise(r => setTimeout(r, 40));
+  if (soltaLogo(ph, true)){ setLogoSliders(); renderLogoChips(); renderTray(); draw(); return toast("Logo colada apagada. Confira e toque em " + (done.editing ? "Atualizar." : "Pronto."), 4000); }
+  if (!st.erase) setErase(true); toast("Não achei sozinho. Pinte a logo com o dedo e toque em Apagar.", 4500);
+});
 async function fotoDe(blob, name){
   const img = await decodeBlob(blob), c = document.createElement("canvas"); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
   c.getContext("2d").drawImage(img, 0, 0);
@@ -3916,7 +3968,7 @@ $("#upEquipe").addEventListener("click", async () => {
   });
 })();
 /* versão nova: atualiza sozinho ao abrir; com o app aberto, avisa */
-const APP_VER = "2026-12-25b";
+const APP_VER = "2026-12-25c";
 async function checkVer(abrindo){
   try{
     const v = (await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json()).v;
