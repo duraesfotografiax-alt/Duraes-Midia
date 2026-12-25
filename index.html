@@ -457,7 +457,7 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
 .lcard .btn.small{padding:5px 8px;font-size:12px}
 .lcard .mv{flex:1;min-width:0;border:1.5px solid var(--line);background:var(--panel2);border-radius:10px;padding:4px;font-size:12px}
 </style>
-<link rel="stylesheet" href="novo.css?v=2026-12-24e">
+<link rel="stylesheet" href="novo.css?v=2026-12-25a">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -708,7 +708,8 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
       <div class="chips" id="logoChips"></div>
       <p class="muted" id="logoEmpty" style="margin-top:10px">As logos que o administrador sobe em Biblioteca aparecem aqui para toda a equipe.</p>
       <h3>Posição</h3>
-      <div class="lgtools">
+      <div class="lgpad" id="logoPad" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><div><b id="logoPadT"></b><small id="logoPadS"></small></div><button class="btn small" id="logoPadB" hidden>Destravar</button></div>
+      <div class="lgtools" id="logoTools">
         <button class="tog" id="logoAllBtn" aria-pressed="false"><span class="knob"></span><span id="logoAllLbl">Só nesta logo</span></button>
         <button class="btn small" id="logoUndo" disabled>↶ Desfazer</button>
         <button class="btn small" id="logoRedo" disabled>↷ Refazer</button>
@@ -1119,6 +1120,6 @@ nav.top button{flex:1 1 0;overflow:hidden;white-space:nowrap;letter-spacing:-.2p
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="modal"><div class="box2"><p style="margin:0 0 10px;font-weight:700">Toque e segure a imagem para salvar</p><img id="modalImg" alt="Imagem pronta"><div class="row" style="margin-top:12px"><button class="btn wide" id="modalClose">Fechar</button></div></div></div>
 
-<script src="app.js?v=2026-12-24e"></script>
+<script src="app.js?v=2026-12-25a"></script>
 </body>
 </html>

@@ -178,3 +178,13 @@ body.navhide .dl{bottom:auto}
 .lcard{grid-template-columns:minmax(0,1fr)}
 @media (max-width:350px){.tile b{font-size:17px}.now b{font-size:19px}}
 @media (max-width:350px){.now{grid-template-columns:76px minmax(0,1fr);padding:16px;gap:12px}.go{white-space:nowrap;padding:9px 13px}}
+
+/* padrão travado da logo */
+.lgpad{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:4px 0 10px;border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.lgpad[hidden],.lgtools[hidden]{display:none}
+.lgpad .i{width:22px;height:22px;flex:none;color:var(--accent)}
+.lgpad.livre .i{opacity:.45}
+.lgpad div{flex:1;min-width:0}
+.lgpad b{display:block;font-size:14px}
+.lgpad small{display:block;font-size:12.5px;line-height:1.35;opacity:.75;margin-top:2px}
+.lgpad .btn{flex:none}

@@ -40,7 +40,7 @@ const st = {
 };
 const logoImgs = new Map();
 
-function allLayouts(){ return BUILTIN.concat(st.customLayouts); }
+function allLayouts(){ const a = BUILTIN.concat(st.customLayouts); return st.layTmp && !a.find(l => l.id === st.layTmp.id) ? a.concat(st.layTmp) : a; }
 function curLayout(){ return allLayouts().find(l => l.id === st.layoutId) || BUILTIN[0]; }
 
 function computeCells(layout, W, H, gap){
@@ -640,7 +640,7 @@ let rafId = 0;
 function draw(){
   cancelAnimationFrame(rafId);
   rafId = requestAnimationFrame(() => {
-    syncSlots();
+    syncSlots(); usaPadrao();
     const cv = $("#pv");
     if (cv.width !== st.fmt.w || cv.height !== st.fmt.h){ cv.width = st.fmt.w; cv.height = st.fmt.h; }
     render(cv.getContext("2d"), true);
@@ -964,7 +964,7 @@ function renderFormats(){
     b.innerHTML = '<svg width="' + w + '" height="' + h + '" aria-hidden="true"><rect width="' + w + '" height="' + h + '" rx="3" fill="currentColor" opacity=".55"/></svg>' + f.name;
     b.addEventListener("click", () => {
       st.fmt = f;
-      if (f.id === "mold"){ logoMark(); st.logoSize = 100; st.logoBottom = 0; setLogoSliders(); saveLogoPos(); toast("Moldura encaixada na tela inteira", 2400); }
+      if (f.id === "mold" && !logoTravada()){ st.logoLivre = true; logoMark(); st.logoSize = 100; st.logoBottom = 0; setLogoSliders(); saveLogoPos(); toast("Moldura encaixada na tela inteira", 2400); }
       renderFormats(); draw();
     });
     box.appendChild(b);
@@ -1134,8 +1134,32 @@ function syncLogoAll(){
 }
 $("#logoAllBtn").addEventListener("click", () => { st.logoAll = !st.logoAll; LS.set("logoAll", st.logoAll); syncLogoAll(); });
 syncLogoAll();
-bindRange("logoSize", v => v + "%", v => { logoMark(); st.logoSize = v; draw(); saveLogoPos(); });
-bindRange("logoBottom", v => v + "%", v => { logoMark(); st.logoBottom = v; draw(); saveLogoPos(); });
+/* Padrão da equipe: logo com tamanho salvo pelo administrador fica travada para todos. O próprio administrador precisa destravar para mudar. */
+function logoPadrao(){ const l = st.logos.find(x => x.id === st.logoId); return l && l.size != null ? l : null; }
+function logoTravada(){ return !!logoPadrao() && !(st.isAdmin && st.logoLivre); }
+function usaPadrao(){
+  const t = logoTravada(), l = logoPadrao();
+  if (t){
+    const s = +l.size, b = +(l.bottom != null ? l.bottom : 4.5);
+    if (st.logoSize !== s || st.logoBottom !== b){ st.logoSize = s; st.logoBottom = b; setLogoSliders(); }
+  }
+  const k = [t, !!l, !!st.isAdmin, !!st.logoLivre, st.logoId].join(); if (k === st._travaK) return; st._travaK = k;
+  $("#logoSize").disabled = $("#logoBottom").disabled = t;
+  $("#logoTools").hidden = $("#logoAllInfo").hidden = t;
+  $("#logoPad").hidden = !st.logoId || (!l && !st.isAdmin); $("#logoPad").classList.toggle("livre", !t);
+  $("#logoPadT").textContent = t ? "Travado no padrão da equipe" : l ? "Mudando o padrão da equipe" : "Esta logo ainda não tem padrão";
+  $("#logoPadS").textContent = t ? (st.isAdmin ? "Vale igual para todos. Destrave só para mudar o padrão." : "Só o administrador muda o tamanho e a posição.") : l ? "O que você ajustar vale para todos. Trave quando terminar." : "Ajuste o tamanho e trave: fica igual para todos.";
+  const b = $("#logoPadB"); b.hidden = !st.isAdmin; b.textContent = t ? "Destravar" : "Travar";
+}
+$("#logoPadB").addEventListener("click", () => {
+  if (!st.isAdmin) return;
+  if (logoTravada()) st.logoLivre = true;
+  else { if (!logoPadrao()) saveLogoPos(); st.logoLivre = false; toast("Padrão travado para toda a equipe"); }
+  usaPadrao();
+});
+function mexeLogo(k, v){ if (logoTravada()){ usaPadrao(); setLogoSliders(); return; } st.logoLivre = true; logoMark(); st[k] = v; draw(); saveLogoPos(); }
+bindRange("logoSize", v => v + "%", v => mexeLogo("logoSize", v));
+bindRange("logoBottom", v => v + "%", v => mexeLogo("logoBottom", v));
 bindRange("logoTopSize", v => v + "%", v => { logoMark(); st.logoTopSize = v; draw(); saveLogoTopPos(); });
 bindRange("logoTopY", v => v + "%", v => { logoMark(); st.logoTopY = v; draw(); saveLogoTopPos(); });
 /* Cada logo lembra o próprio tamanho e posição */
@@ -1174,6 +1198,7 @@ function saveLogoPos(){
   const ids = logoTargets(id);
   const all = LS.get("logoPos", {}); ids.forEach(k => { all[k] = { size: st.logoSize, bottom: st.logoBottom }; }); LS.set("logoPos", all);
   if (!st.isAdmin || !SB) return;
+  st.logos.forEach(l => { if (ids.includes(l.id)){ l.size = st.logoSize; l.bottom = st.logoBottom; } });
   clearTimeout(logoPosTimer);
   const size = st.logoSize, bottom = st.logoBottom;
   logoPosTimer = setTimeout(async () => {
@@ -2154,7 +2179,7 @@ async function makeBlob(kind){
   const f = kind === "art" ? art.fmt : st.fmt;
   const c = document.createElement("canvas"); c.width = f.w; c.height = f.h;
   const ctx = c.getContext("2d");
-  if (kind === "art") renderArt(ctx, false); else render(ctx, false);
+  if (kind === "art") renderArt(ctx, false); else { usaPadrao(); render(ctx, false); }
   return new Promise(r => c.toBlob(r, "image/jpeg", .93));
 }
 async function exportCanvas(kind){
@@ -2230,13 +2255,17 @@ function renderDoneFilter(){
 function sortDone(){
   done.items.sort((a, b) => dayKey(a.created_at) !== dayKey(b.created_at) ? new Date(b.created_at) - new Date(a.created_at) : (a.ord || 0) - (b.ord || 0));
 }
+const subDe = p => (/_sub_([0-9a-f-]{36})\.jpg$/.exec(String(p)) || [])[1] || null;
 async function loadDone(){
   if (!SB || !st.me) return;
   let q = SB.from("prontas").select("id,path,kind,ord,created_at,created_by,author").order("created_at", { ascending: false }).limit(400);
   const since = sinceISO(); if (since) q = q.gte("created_at", since);
-  if (done.mine) q = q.eq("created_by", st.me.id);
   const r = await q;
   if (r.error){ toast("Não deu para carregar as prontas" + errHint(r.error), 3600); return; }
+  done.todas = new Map(r.data.map(x => [x.id, x])); // as trocadas por uma correção saem da lista
+  const fora = new Map(); r.data.forEach(x => { const s = subDe(x.path); if (s && !fora.has(s)) fora.set(s, x); });
+  const minha = x => { for (let n = 0; x && n < 20; n++){ if (x.created_by === st.me.id) return true; x = done.todas.get(subDe(x.path)); } return false; };
+  r.data = r.data.filter(x => !fora.has(x.id) && (!done.mine || minha(x)));
   const old = new Map(done.items.map(i => [i.id, i]));
   const need = r.data.filter(x => { const o = old.get(x.id); return !(o && o.url && o.path === x.path); }).map(x => x.path);
   const urls = new Map();
@@ -2249,7 +2278,9 @@ async function loadDone(){
     return Object.assign({}, x, { url: urls.get(x.path) || (same ? o.url : null), blob: same ? o.blob : null, on: !!(o && o.on) });
   });
   for (const p of await filaRows()) if (!done.items.find(i => i.id === p.rid)){ const o = old.get(p.rid); done.items.push({ id: p.rid, path: p.path, kind: p.kind, ord: p.ord, author: p.author, created_at: new Date(p.ord).toISOString(), created_by: st.me.id, blob: p.blob, url: (o && o.url) || URL.createObjectURL(p.blob), on: !!(o && o.on), pend: p.id }); }
-  sortDone(); renderDone();
+  sortDone(); renderDone(); setTimeout(mandaBases, 2500);
+  let mudou = false; fluxo.thumbs.forEach((v, id) => { let x = done.todas.get(id); for (let n = 0; fora.has(id) && n < 20; n++){ x = fora.get(id); id = x.id; } if (x && x.path !== v.path) mudou = true; });
+  if (mudou && fluxo.on){ fluxo.thumbs.clear(); loadFluxo(true); }
 }
 function renderDone(){
   const g = $("#doneGrid"); g.innerHTML = "";
@@ -2287,41 +2318,94 @@ function saveSnaps(){
   const o = {}; [...done.snaps.entries()].slice(-200).forEach(([k, v]) => { o[k] = v; });
   LS.set("snaps", o);
 }
-function setSnap(id, sn){ done.snaps.delete(id); done.snaps.set(id, sn); saveSnaps(); }
+function setSnap(id, sn, path){ if (path){ sn.path = path; sn.base = 1; } done.snaps.delete(id); done.snaps.set(id, sn); saveSnaps(); }
 function closestFmt(w, h){
   const r = Math.log(w / h);
   return FORMATS.reduce((b, f) => Math.abs(Math.log(f.w / f.h) - r) < Math.abs(Math.log(b.w / b.h) - r) ? f : b);
 }
 async function editItem(it){
   if (it.pend) return toast("Esta ainda não subiu. Edite quando a internet voltar.", 3200);
-  if (it.created_by && st.me && it.created_by !== st.me.id && !st.isAdmin) return toast("Só quem fez ou o administrador pode editar esta", 3400);
   closeViewer();
   if (artEd()) endArtEdit();
   if (it.kind === "art") return editArt(it);
-  const sn = done.snaps.get(it.id);
-  if (sn && sn.slots.some(s => s.photoId) && sn.slots.every(s => !s.photoId || st.photos.find(p => p.id === s.photoId))){
-    done.editing = it.id; done.editKind = "mont"; restore(sn);
-    $('nav.top [data-view="mont"]').click(); toast("Editando com as fotos originais. Toque em Atualizar quando terminar.", 3800);
+  const sn = done.snaps.get(it.id), abre = () => { done.editing = it.id; done.editKind = "mont"; updateAddBtn(); $('nav.top [data-view="mont"]').click(); };
+  if (sn && (!sn.path || sn.path === it.path) && sn.slots.some(s => s.photoId) && sn.slots.every(s => !s.photoId || st.photos.find(p => p.id === s.photoId))){
+    restore(sn); abre(); toast("Fotos soltas. Arrume e toque em Atualizar.", 3400);
     return;
   }
   toast("Abrindo para editar…");
   try{
-    const blob = await getBlob(it);
-    const img = await decodeBlob(blob);
-    const c = document.createElement("canvas"); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
-    c.getContext("2d").drawImage(img, 0, 0);
-    const tc = document.createElement("canvas"), ts = 240 / Math.max(c.width, c.height);
-    tc.width = Math.round(c.width * ts); tc.height = Math.round(c.height * ts); tc.getContext("2d").drawImage(c, 0, 0, tc.width, tc.height);
-    const ph = { id: uid(), name: "pronta-" + String(it.id).slice(0, 6), work: c, thumb: tc.toDataURL("image/jpeg", .8), adj: defaultAdj(), proc: null, procKey: "", taken: 0 };
+    const b = await SB.storage.from(PB).download(basePath(it.path));
+    if (b.error && isNet(b.error)) throw b.error;
+    if (!b.error && await abreMont(b.data, it)){ abre(); toast("Fotos soltas. Arrume e toque em Atualizar.", 3400); return; }
+    const ph = await fotoDe(await getBlob(it), "pronta-" + String(it.id).slice(0, 6)), c = ph.work;
     st.photos.push(ph); sessSavePhoto(ph, Date.now());
     st.fmt = closestFmt(c.width, c.height); st.layoutId = "b1"; st.gap = 0;
-    st.logoId = null; st._logoTouched = true; st.tx = Object.assign(st.tx, { text: "" });
+    st.logoId = null; st.logoTopId = null; st._logoTouched = true; st.tx = Object.assign(st.tx, { text: "" });
     syncSlots(); st.slots.forEach((s, i) => { s.photoId = i === 0 ? ph.id : null; s.zoom = 1; s.ox = 0; s.oy = 0; }); st.sel = 0;
-    done.editing = it.id; done.editKind = "mont";
-    renderFormats(); renderLayoutChips(); renderLogoChips(); syncTxUI(); renderTray(); draw(); syncAdjUI(); updateAddBtn();
-    $('nav.top [data-view="mont"]').click();
-    toast("Editando a imagem pronta: ajuste luz, cor, corte ou texto e toque em Atualizar.", 4500);
+    renderFormats(); renderLayoutChips(); renderLogoChips(); syncTopSliders(); syncTxUI(); renderTray(); draw(); syncAdjUI(); abre();
+    toast(it.created_by && st.me && it.created_by !== st.me.id ? "Esta é antiga e as fotos estão coladas. Para soltar, peça para " + (it.author || "quem fez") + " abrir o app atualizado uma vez." : "Esta é antiga: as fotos já estão coladas nela. Dá para mudar luz, corte e texto.", 6500);
   }catch(e){ toast("Não deu para abrir esta imagem" + errHint(e), 3600); }
+}
+async function fotoDe(blob, name){
+  const img = await decodeBlob(blob), c = document.createElement("canvas"); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+  c.getContext("2d").drawImage(img, 0, 0);
+  return { id: uid(), name, work: c, thumb: makeThumb(c), adj: defaultAdj(), proc: null, procKey: "", taken: 0 };
+}
+/* As fotos soltas da montagem sobem junto da imagem pronta ("_base.jpg"): fotos em sequência e, no fim, os ajustes.
+   Assim qualquer pessoa da equipe corrige a montagem de outra. */
+async function montBase(sn){
+  const ids = [...new Set(sn.slots.map(s => s.photoId).filter(Boolean))], fs = ids.map(id => st.photos.find(p => p.id === id));
+  if (!ids.length || fs.some(f => !f)) return null;
+  const lado = ids.length < 3 ? 1800 : ids.length < 5 ? 1440 : 1200, blobs = [];
+  for (const f of fs){
+    const k = Math.min(1, lado / Math.max(f.work.width, f.work.height)); let c = f.work;
+    if (k < 1){ c = document.createElement("canvas"); c.width = Math.round(f.work.width * k); c.height = Math.round(f.work.height * k); c.getContext("2d").drawImage(f.work, 0, 0, c.width, c.height); }
+    const b = await canvasBlob(c, .84); if (!b) return null; blobs.push(b); if (c !== f.work) c.width = c.height = 0;
+  }
+  const l = allLayouts().find(x => x.id === sn.layoutId) || BUILTIN[0];
+  return new Blob([...blobs, MARCA + JSON.stringify({ v: 1, tipo: "mont", sn, rows: l.rows, fotos: blobs.map((b, i) => ({ id: ids[i], tam: b.size })) })], { type: "image/jpeg" });
+}
+function limpaAdj(a){
+  const d = defaultAdj(); a = a || {};
+  Object.keys(d).forEach(k => { if (k !== "curve" && isFinite(+a[k])) d[k] = clamp(+a[k], -100, 100); });
+  if (Array.isArray(a.curve) && a.curve.length > 1 && a.curve.length < 40 && a.curve.every(p => Array.isArray(p) && isFinite(+p[0]) && isFinite(+p[1]))) d.curve = a.curve.map(p => [clamp(+p[0], 0, 1), clamp(+p[1], 0, 1)]);
+  return d;
+}
+async function abreMont(blob, it){
+  let j = null; try{ j = await lerBase(blob); }catch(e){}
+  if (!j || j.tipo !== "mont" || !j.sn || !Array.isArray(j.sn.slots) || !Array.isArray(j.fotos) || !Array.isArray(j.rows)) return false;
+  const u = await blobBytes(blob), novas = [], de = new Map(); let pos = 0;
+  for (const f of j.fotos.slice(0, 40)){
+    const tam = +f.tam, ja = st.photos.find(p => p.id === f.id || p.src === f.id);
+    if (!(tam > 0) || pos + tam > u.byteLength) return false;
+    if (ja) de.set(f.id, ja.id);
+    else { const ph = await fotoDe(new Blob([u.slice(pos, pos + tam)], { type: "image/jpeg" }), "foto"); ph.src = f.id; novas.push(ph); de.set(f.id, ph.id); }
+    pos += tam;
+  }
+  const o = j.sn, n = (v, d, a, b) => isFinite(+v) && v !== null ? clamp(+v, a, b) : d, logo = id => st.logos.find(l => l.id === id) ? id : null, tx = Object.assign({}, st.tx);
+  Object.keys(tx).forEach(k => { const v = (o.tx || {})[k]; if (typeof v === typeof tx[k]) tx[k] = typeof v === "string" ? v.slice(0, 400) : v; });
+  if (!/^#[0-9a-f]{3,8}$/i.test(tx.color)) tx.color = "#ffffff";
+  let lay = String(o.layoutId);
+  if (!allLayouts().find(l => l.id === lay)){ lay = "tmp"; st.layTmp = { id: "tmp", name: "Desta montagem", rows: j.rows.slice(0, 8).map(r => ({ h: n(r && r.h, 1, .1, 10), cols: Math.round(n(r && r.cols, 1, 1, 4)) })) }; }
+  st.photos.push(...novas); novas.forEach((p, i) => sessSavePhoto(p, Date.now() + i));
+  restore({ fmtId: o.fmtId, fmtH: n(o.fmtH, 1350, 300, 4000), layoutId: lay, gap: n(o.gap, 0, 0, 200), logoId: logo(o.logoId), logoSize: n(o.logoSize, 9, 2, 150), logoBottom: n(o.logoBottom, 4.5, -40, 60),
+    logoTopId: logo(o.logoTopId), logoTopSize: n(o.logoTopSize, 8, 2, 60), logoTopY: n(o.logoTopY, 3, -10, 40), tx,
+    slots: o.slots.slice(0, 40).map(s => ({ photoId: de.get((s || {}).photoId) || null, zoom: n((s || {}).zoom, 1, .1, 10), ox: n((s || {}).ox, 0, -1e4, 1e4), oy: n((s || {}).oy, 0, -1e4, 1e4), adj: limpaAdj((s || {}).adj) })) });
+  renderTray(); return true;
+}
+/* Montagens feitas antes desta versão: quem fez manda as fotos soltas sozinho, uma por vez, se ainda estiverem no aparelho */
+let baseBusy = false;
+async function mandaBases(){
+  if (baseBusy || net.off || !st.me) return; baseBusy = true;
+  try{
+    for (const it of done.items.filter(i => i.kind === "mont" && !i.pend && i.created_by === st.me.id && Date.now() - new Date(i.created_at) < 30 * 864e5).slice(0, 40)){
+      const sn = done.snaps.get(it.id); if (!sn || sn.base || (sn.path && sn.path !== it.path) || document.hidden || net.off) continue;
+      const b = await montBase(sn); if (!b) continue;
+      if (!done.items.includes(it) && !done.items.find(x => x.id === it.id && x.path === it.path)) continue;
+      await sendBase(it.path, b); sn.base = 1; sn.path = it.path; saveSnaps(); await new Promise(r => setTimeout(r, 500));
+    }
+  }catch(e){ console.warn("bases", e); }finally{ baseBusy = false; }
 }
 const viewer = { i: 0 };
 function openViewer(i){
@@ -2387,16 +2471,23 @@ $("#addBtn").addEventListener("click", async () => {
   const btn = $("#addBtn"); btn.disabled = true; $("#addLbl").textContent = "Salvando…";
   try{
     const blob = await makeBlob(kind);
-    const base = kind === "art" ? await artBase() : null;
+    const sn = kind === "mont" ? snapshot() : null, base = sn ? await montBase(sn) : await artBase();
     const ed = done.editing && done.editKind === kind ? done.items.find(i => i.id === done.editing) : null;
-    const path = st.igreja.id + "/" + st.me.id + "/" + uid() + Date.now().toString(36) + ".jpg";
-    if (ed){
+    /* corrigindo a de outra pessoa sem ser administrador: vira uma nova que toma o lugar da errada para toda a equipe */
+    const troca = ed && !canDelete(ed) ? ed.id : ed ? subDe(ed.path) : null;
+    const path = st.igreja.id + "/" + st.me.id + "/" + uid() + Date.now().toString(36) + (troca ? "_sub_" + troca : "") + ".jpg";
+    if (ed && !canDelete(ed)){
+      const p = { rid: newId(), path, kind, ord: ed.ord || Date.now(), author: (st.me.name || "").split(/\s+/)[0] };
+      await sendPronta(p, blob, base);
+      if (sn){ setSnap(p.rid, sn, path); done.editing = null; } else endArtEdit();
+      showOk(blob, "Corrigida para toda a equipe", kind);
+    } else if (ed){
       const up = await SB.storage.from(PB).upload(path, blob, { contentType: "image/jpeg" }); if (up.error) throw up.error;
       if (base) await sendBase(path, base);
       const r = await SB.from("prontas").update({ path }).eq("id", ed.id).select();
       if (r.error || !r.data.length){ SB.storage.from(PB).remove([path, basePath(path)]); throw r.error || new Error("Só quem criou ou o administrador pode alterar"); }
       SB.storage.from(PB).remove([ed.path, basePath(ed.path)]);
-      if (kind === "mont"){ setSnap(ed.id, snapshot()); done.editing = null; } else endArtEdit();
+      if (sn){ setSnap(ed.id, sn, path); done.editing = null; } else endArtEdit();
       showOk(blob, "Atualizada nas Prontas", kind);
     } else {
       const p = { rid: newId(), path, kind, ord: Date.now(), author: (st.me.name || "").split(/\s+/)[0] };
@@ -2406,10 +2497,11 @@ $("#addBtn").addEventListener("click", async () => {
         await sessPut(Object.assign({ id: "__fila__" + p.rid, uid: st.me.id, blob, base: base ? await blobBytes(base) : null, link: fluxo.link }, p)); fluxo.link = null; showLink();
         if (!(await filaRows()).some(r => r.rid === p.rid)) throw new Error("sem internet e sem espaço no celular. Use Baixar.");
       }
-      if (kind === "mont") setSnap(p.rid, snapshot());
+      if (sn) setSnap(p.rid, sn, path);
       showOk(blob, guardada ? "Guardada. Sobe quando a internet voltar" : "Ficou pronta", kind);
       if (!guardada && fluxo.link) linkPronta(p.rid);
     }
+    if (st.logoLivre){ st.logoLivre = false; usaPadrao(); }
     if (kind === "mont"){ st.slots.forEach(s => { s.photoId = null; s.zoom = 1; s.ox = 0; s.oy = 0; }); st.sel = 0; draw(); syncAdjUI(); }
     await loadDone();
   }catch(e){ toast("Não deu para salvar" + errHint(e), 3800); }
@@ -2419,13 +2511,19 @@ const marked = () => done.items.filter(i => i.on);
 const fileName = (it, i) => (it.kind === "art" ? "arte-" : "montagem-") + String(i + 1).padStart(2, "0") + ".jpg";
 $("#selAll").addEventListener("click", () => { done.items.forEach(i => { i.on = true; getBlob(i).catch(() => {}); }); renderDone(); });
 $("#selNone").addEventListener("click", () => { done.items.forEach(i => i.on = false); renderDone(); });
+async function apagaTrocadas(it){
+  for (let id = subDe(it.path), n = 0; id && n < 20; n++){
+    const r = await SB.from("prontas").delete().eq("id", id).select(); if (r.error || !r.data || !r.data.length) return;
+    const p = r.data[0].path; SB.storage.from(PB).remove([p, basePath(p)]); id = subDe(p);
+  }
+}
 armButton($("#delSel"), "Apagar", async () => {
   const m = marked(); if (!m.length) return toast("Marque as que quer apagar");
   let ok = 0, no = 0;
   for (const it of m){
     if (it.pend){ await sessDel(it.pend); done.items = done.items.filter(x => x !== it); ok++; continue; }
     const r = await SB.from("prontas").delete().eq("id", it.id).select();
-    if (!r.error && r.data && r.data.length){ ok++; SB.storage.from(PB).remove([it.path, basePath(it.path)]); done.snaps.delete(it.id); saveSnaps(); if (done.editing === it.id){ if (artEd()) endArtEdit(); else done.editing = null; } }
+    if (!r.error && r.data && r.data.length){ ok++; SB.storage.from(PB).remove([it.path, basePath(it.path)]); await apagaTrocadas(it); done.snaps.delete(it.id); saveSnaps(); if (done.editing === it.id){ if (artEd()) endArtEdit(); else done.editing = null; } }
     else no++;
   }
   toast(ok + " apagada(s)" + (no ? ". " + no + " não são suas e só o administrador pode apagar." : ""), 3600);
@@ -2536,8 +2634,10 @@ async function loadFluxo(silent){
 async function loadThumbs(list){
   const ids = [...new Set(list.map(t => t.pronta_id).filter(id => id && !fluxo.thumbs.has(id)))];
   if (!ids.length) return;
-  const r = await SB.from("prontas").select("id,path").in("id", ids);
+  const [r, c] = await Promise.all([SB.from("prontas").select("id,path").in("id", ids), SB.from("prontas").select("id,path").like("path", "%_sub_%").order("created_at", { ascending: false }).limit(400)]);
   if (r.error || !r.data.length) return;
+  const por = new Map(); (c.data || []).forEach(x => { const k = subDe(x.path); if (k && !por.has(k)) por.set(k, x); });
+  r.data.forEach(x => { let id = x.id; for (let n = 0; por.has(id) && n < 20; n++){ const y = por.get(id); x.path = y.path; id = y.id; } });
   const s = await SB.storage.from(PB).createSignedUrls(r.data.map(x => x.path), 6 * 3600);
   const byPath = new Map((s.data || []).map(u => [u.path, u.signedUrl]));
   r.data.forEach(x => fluxo.thumbs.set(x.id, { url: byPath.get(x.path), path: x.path }));
@@ -3770,7 +3870,7 @@ $("#upEquipe").addEventListener("click", async () => {
   });
 })();
 /* versão nova: atualiza sozinho ao abrir; com o app aberto, avisa */
-const APP_VER = "2026-12-24e";
+const APP_VER = "2026-12-25a";
 async function checkVer(abrindo){
   try{
     const v = (await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json()).v;
